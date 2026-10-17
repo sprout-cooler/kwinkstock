@@ -17,6 +17,10 @@ platform=all
 maintainer=kwink
 distributor=kwink
 
+; 对外身份字段：应用中心上架审核会实际抓取这三个地址，不可留占位符
+maintainer_url=https://blog.kwink.cn
+distributor_url=https://blog.kwink.cn
+
 ; 统一网关入口
 desktop_uidir=ui
 desktop_applaunchname=kwinkstock.main

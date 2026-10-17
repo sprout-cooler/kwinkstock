@@ -110,6 +110,14 @@ node plugins/collector/build.mjs --bump patch       # 递增插件版本后构�
 appcenter-cli install-fpk releases/kwinkstock_<version>_all_<date>.fpk
 ```
 
+## 关于与仓库地址
+
+| 项目 | 用途 | 地址 |
+|---|---|---|
+| 官网 | 项目对外主页 | <https://blog.kwink.cn> |
+| Gitee 仓库 | 主远端（`origin`） | <https://gitee.com/cool_fashion_palace_2514978304/kwinkstock> |
+| GitCode 仓库 | 镜像远端（`mirror`） | <https://gitcode.com/qq_38832318/kwinkstock> |
+
 ## Git 双远端
 
 本项目使用 Gitee（`origin`）+ GitCode（`mirror`）双远端，每版发版后两边都需 push 成功。
