@@ -32,7 +32,8 @@
     "version": "0.1.10",
     "platform": "all",
     "fpk": "kwinkstock_0.1.10_all_20261017.fpk",
-    "commit": "eea2e3b",
-    "note": "修复 compose 变量插值：bash 参数展开导致 fnOS 安装失败"
+    "commit": "8e70ead",
+    "note": "修复 compose 变量插值：bash 参数展开导致 fnOS 安装失败",
+    "commitNote": "修复代码所在提交；此后若再有 build-log 回填类提交，该值指向打包时的代码状态"
   }
 ]
