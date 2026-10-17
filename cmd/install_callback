@@ -1,0 +1,21 @@
+#!/bin/bash
+# install_callback —— 应用文件安装完成后执行：准备运行数据目录。
+# 幂等：重复执行（重装/修复）不报错。
+
+VAR_DIR="${TRIM_PKGVAR}"
+DATA_DIR="${VAR_DIR}/data"
+SHARE_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+
+mkdir -p "$VAR_DIR" "$DATA_DIR" "$DATA_DIR/thumbs" "$DATA_DIR/proxy" 2>/dev/null || true
+
+# data-share 共享目录（素材库）由系统创建并授权，这里只做防御性补建
+if [ -n "$SHARE_DIR" ] && [ "$SHARE_DIR" != "/" ]; then
+  mkdir -p "$SHARE_DIR" 2>/dev/null || true
+fi
+
+# 日志过大时截断，避免占满 var 分区
+if [ -f "$VAR_DIR/app.log" ] && [ "$(wc -c < "$VAR_DIR/app.log" 2>/dev/null || echo 0)" -gt 10485760 ]; then
+  tail -n 2000 "$VAR_DIR/app.log" > "$VAR_DIR/app.log.tmp" 2>/dev/null && mv "$VAR_DIR/app.log.tmp" "$VAR_DIR/app.log"
+fi
+
+exit 0

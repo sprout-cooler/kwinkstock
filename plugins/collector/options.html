@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>kwinkstock 采集 · 设置</title>
+  <link rel="stylesheet" href="popup.css" />
+  <style>
+    body { width: 640px; max-height: none; padding: 0; }
+    main { padding: 20px 24px 28px; }
+    .field { margin-bottom: 18px; }
+    label.lbl { display: block; margin-bottom: 6px; font-weight: 600; }
+    .hint { color: var(--fg-dim); font-size: 12px; margin-top: 6px; }
+    input[type="text"], input[type="password"] {
+      width: 100%; padding: 8px 10px; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--bg-2); color: var(--fg);
+      font-size: 13px;
+    }
+    input:focus { outline: 1px solid var(--accent); }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .ok { color: var(--ok); }
+    .err { color: var(--danger); }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    ol { padding-left: 20px; color: var(--fg-dim); font-size: 12px; }
+    ol b { color: var(--fg); }
+    code { background: var(--bg-3); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>kwinkstock 采集</h1>
+    <p class="hint">把网页上的图片/视频一键存入你的 NAS 素材库，并保留来源链接。</p>
+
+    <div class="field">
+      <label class="lbl" for="server">素材库地址</label>
+      <input type="text" id="server" placeholder="http://192.168.1.10:5666/app/kwinkstock" />
+      <div class="hint">
+        局域网内填 NAS 地址；外网访问建议用域名反向代理或 fnOS 的 FN Connect。
+        末尾不需要斜杠，插件会自动拼 <code>/api/collector/*</code>。
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="lbl" for="token">采集 Token</label>
+      <div class="row">
+        <input type="password" id="token" placeholder="在素材库「设置 → 采集插件」里生成" />
+      </div>
+      <div class="hint">
+        Token 仅具备「导入」权限，可在素材库设置页随时吊销或轮换。它不会随页面外泄，只保存在本浏览器扩展存储里。
+      </div>
+    </div>
+
+    <div class="field">
+      <button id="btn-save" class="primary">保存并测试连接</button>
+      <span id="test-result" class="hint"></span>
+    </div>
+
+    <h2 style="font-size:14px; margin:22px 0 6px;">怎么获取 Token</h2>
+    <ol>
+      <li>在飞牛 fnOS 里打开<b>素材库</b>应用</li>
+      <li>进入<b>设置 → 采集插件</b></li>
+      <li>点击<b>生成 Token</b>，复制到上面输入框</li>
+      <li>回到这里点<b>保存并测试连接</b>，显示连接成功即可</li>
+    </ol>
+
+    <h2 style="font-size:14px; margin:22px 0 6px;">使用</h2>
+    <ol>
+      <li>浏览任意网页，鼠标悬停插件图标，角标显示本页发现的媒体数</li>
+      <li>点开插件，网格里勾选想要的图/视频（默认自动勾选大图）</li>
+      <li>可选：入库时打一个标签</li>
+      <li>点<b>采集选中项</b>，完成后可在素材库「采集」来源筛选里找到它们</li>
+    </ol>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

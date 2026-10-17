@@ -1,0 +1,18 @@
+#!/bin/bash
+# config_callback —— 「配置」入口完成后执行。
+# 重建运行目录（用户可能刚改完配置），幂等。
+
+VAR_DIR="${TRIM_PKGVAR}"
+mkdir -p "$VAR_DIR/data/thumbs" "$VAR_DIR/data/proxy" 2>/dev/null || true
+
+# 改完配置若容器未起，这里拉起来
+COMPOSE_FILE="${TRIM_APPDEST}/app/docker/docker-compose.yaml"
+if [ -f "$COMPOSE_FILE" ] && ! docker inspect -f '{{.State.Running}}' kwinkstock-api 2>/dev/null | grep -q '^true$'; then
+  if docker compose version >/dev/null 2>&1; then
+    docker compose --project-name kwinkstock -f "$COMPOSE_FILE" up -d >> "$VAR_DIR/app.log" 2>&1 || true
+  elif command -v docker-compose >/dev/null 2>&1; then
+    docker-compose --project-name kwinkstock -f "$COMPOSE_FILE" up -d >> "$VAR_DIR/app.log" 2>&1 || true
+  fi
+fi
+
+exit 0

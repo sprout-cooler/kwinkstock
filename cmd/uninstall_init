@@ -1,0 +1,26 @@
+#!/bin/bash
+# uninstall_init —— 卸载前执行：确保容器彻底停下。
+#
+# ⚠️ 数据去向说明（重要）：
+#   - 素材实体在 data-share 共享目录（${TRIM_DATA_SHARE_PATHS%%:*}），
+#     那是用户自己的素材，系统不会替用户删除。
+#   - 索引与缩略图在 ${TRIM_PKGVAR}/data（DB、thumbs、proxy），应用中心卸载会随 var 清理。
+#   - 如需保留索引备份，卸载前请先在素材库里导出/备份。
+
+COMPOSE_FILE="${TRIM_APPDEST}/app/docker/docker-compose.yaml"
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+
+if [ -f "$COMPOSE_FILE" ]; then
+  if docker compose version >/dev/null 2>&1; then
+    docker compose --project-name kwinkstock -f "$COMPOSE_FILE" down --remove-orphans >> "$LOG_FILE" 2>&1 || true
+  elif command -v docker-compose >/dev/null 2>&1; then
+    docker-compose --project-name kwinkstock -f "$COMPOSE_FILE" down --remove-orphans >> "$LOG_FILE" 2>&1 || true
+  fi
+fi
+
+rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+
+echo "$(date '+%Y-%m-%d %H:%M:%S') - uninstall_init: container stopped; assets stay in shared dir, index in TRIM_PKGVAR" \
+  >> "$LOG_FILE" 2>/dev/null || true
+
+exit 0

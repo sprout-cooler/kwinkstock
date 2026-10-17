@@ -1,0 +1,101 @@
+# KwinkStock 素材库
+
+对标飞牛官方「素材库 Seek」的自研素材管理应用，跑在飞牛 fnOS（也可用普通 Docker 部署到第三方 NAS）。
+素材全部留在本地 NAS，支持多格式在线预览、标签/评分/状态整理、全文与条件检索，以及网页素材采集插件。
+
+开发规划见 [`开发规划.md`](开发规划.md)，前后端接口契约见 [`docs/api-contract.md`](docs/api-contract.md)。
+
+---
+
+## 它能做什么（M0 → M3 已实现范围）
+
+| 能力 | 说明 |
+|---|---|
+| 入库扫描 | 递归扫描素材目录，目录 mtime 增量跳过、sha256 去重、软删回收站 |
+| 多格式预览 | 图片 sharp（320/1280 双档 webp）、视频抽帧封面、音频波形、PDF 首页、字体样张 |
+| 按需转码 | 首次播放大视频才转 720p/1080p 代理并缓存，LRU 自动清理，不全库转码 |
+| 缩略图/转码队列 | p-queue 并发 1，任务中心可见进度、失败可重试 |
+| 元数据 | EXIF（相机/时间/ISO/焦距/GPS）、视频编解码/时长/码率、音频采样率声道 |
+| 整理 | 标签（多选多色）、5 星评分、自定义状态流转、库内移动、素材版本归集 |
+| 检索 | FTS5 全文（名称/备注/标签）+ 条件筛选（类型/评分/状态/分辨率/时长/时间）、智能文件夹 |
+| 上传 | 应用内 multipart 上传，自动入库并生成缩略图 |
+| 采集插件 | Chrome/Edge/Firefox 扩展，网页图片视频一键入库并保留来源链接，import-scope Token 可吊销 |
+
+---
+
+## 架构
+
+```
+飞牛桌面 ─→ 统一网关（X-Trim-* 透传）─→ /host/app.sock
+                                          │
+                          ┌───────────────┴───────────────┐
+                          │  api 容器（单容器，Node 22）   │
+                          │  Fastify + SQLite(WAL/FTS5)    │
+                          │  ├ 前端静态资源（内嵌托管）      │
+                          │  ├ 扫描器 / 缩略图 / 转码队列    │
+                          │  └ 采集 API（Token 鉴权）        │
+                          └────┬───────────────────┬───────┘
+                   ${TRIM_PKGVAR}/data       data-share 共享目录
+                   db / thumbs / proxy       素材实体（可 SMB 直拖）
+```
+
+**素材存 data-share 共享目录** → 用 Windows SMB 把素材拖进去即自动入库（拖文件 = 导入）。
+
+## 技术栈
+
+前端 Vue 3 + Vite + Pinia ｜ 后端 Fastify 5 + TypeScript + Drizzle + better-sqlite3 ｜ 媒体 sharp + ffmpeg ｜ 检索 SQLite FTS5（不可用时自动降级 LIKE）
+
+---
+
+## 本地开发
+
+```bash
+# 后端
+cd app/server
+npm install
+LIBRARY_ROOT=E:/Project/FN/kwinkstock/app/server/samples \
+DATA_DIR=E:/Project/FN/kwinkstock/.data \
+PORT=8787 npm run dev
+#   → SOCKET_PATH 为空时监听 TCP http://127.0.0.1:8787
+
+# 前端（另开一个终端）
+cd app/web
+npm install
+npm run dev        # → http://localhost:5173，/api 已代理到 8787
+```
+
+## 构建
+
+```bash
+# 1) 构建前端产物（Dockerfile 需要 web/dist）
+cd app/web && npm run build && cd ../..
+
+# 2) 打包 fpk（自动递增版本号 → releases/ 归档 + build-log）
+node scripts/build-fpk.js --message "M0-M3 首个版本"
+
+# 3) 查看包内容
+tar -tzf releases/*.fpk
+```
+
+> `fnpack` 需放在项目 `.tools/` 下（`fnpack.exe` / `fnpack`），不装全局、不改 PATH。
+
+## 采集插件
+
+```bash
+node plugins/collector/build.mjs     # 产出 dist/chrome 与 dist/firefox
+```
+
+- Chrome / Edge：`chrome://extensions` → 开发者模式 → 加载已解压的扩展程序 → 选 `dist/chrome`
+- Firefox：`about:debugging` → 临时载入附加组件 → 选 `dist/firefox/manifest.json`
+- Token：在素材库「设置 → 采集插件」生成，填进插件设置页
+
+## 安装到 NAS
+
+```bash
+appcenter-cli install-fpk releases/kwinkstock_<version>_all_<date>.fpk
+```
+
+## Git 双远端
+
+本项目使用 Gitee（`origin`）+ GitCode（`mirror`）双远端，每版发版后两边都需 push 成功。
+版本化 `.fpk` 与 `releases/build-log.json` 通过 `.gitignore` 白名单提交留档。

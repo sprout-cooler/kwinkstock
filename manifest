@@ -1,0 +1,28 @@
+; kwinkstock —— NAS 素材管理器（对标飞牛素材库 Seek）
+;
+; Docker 化应用：compose 编排 + 统一网关（Unix Socket）
+;   1. 架构差异由镜像承载 → platform=all；走网关 → checkport=false，不声明 service_port
+;   2. api 容器挂 ${TRIM_APPDEST}:/host，在 /host/app.sock 创建网关 Socket
+;      （app/ui/config 的 gatewaySocket 必须与此一致）
+;   3. 素材实体存 data-share 共享目录（可 SMB 直拖入库），运行数据挂 ${TRIM_PKGVAR}
+;   4. platform=all ≠ 镜像多架构：自建镜像仍需 buildx 出 x86_64 + arm64 双架构
+appname=kwinkstock
+version=0.1.9
+display_name=KwinkStock 素材库
+desc=本地素材库：多格式预览、标签评分状态整理、全文检索与网页采集。
+source=thirdparty
+
+platform=all
+
+maintainer=kwink
+distributor=kwink
+
+; 统一网关入口
+desktop_uidir=ui
+desktop_applaunchname=kwinkstock.main
+
+os_min_version=1.1.3100
+ctl_stop=true
+checkport=false
+
+changelog=首个版本：入库扫描、缩略图/转码、标签评分状态、智能文件夹、全文检索、采集插件与 Token。

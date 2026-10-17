@@ -1,0 +1,15 @@
+{
+  "docker-project": {
+    "projects": [
+      {
+        "name": "kwinkstock",
+        "path": "docker"
+      }
+    ]
+  },
+  "data-share": {
+    "shares": [
+      { "name": "kwinkstock/library" }
+    ]
+  }
+}

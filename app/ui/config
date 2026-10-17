@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "kwinkstock.main": {
+      "title": "素材库",
+      "icon": "ICON.PNG",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/kwinkstock",
+      "gatewaySocket": "app.sock",
+      "url": "/app/kwinkstock",
+      "allUsers": true
+    }
+  }
+}

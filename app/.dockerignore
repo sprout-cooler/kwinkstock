@@ -1,0 +1,11 @@
+# 构建上下文瘦身（注意：fnpack 不看它，打包脚本必须另做 slim）
+node_modules
+**/node_modules
+server/dist
+**/.env
+**/samples
+**/*.log
+.git
+.workbuddy
+docs
+plugins

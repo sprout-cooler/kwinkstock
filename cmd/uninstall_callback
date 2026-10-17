@@ -1,0 +1,8 @@
+#!/bin/bash
+# uninstall_callback —— 卸载清理完成后执行。
+# 这里刻意不做任何删除：素材是用户资产，索引也会随 var 目录自动清理。
+
+echo "$(date '+%Y-%m-%d %H:%M:%S') - uninstall_callback: done (assets preserved in shared dir)" \
+  >> "${TRIM_PKGVAR}/app.log" 2>/dev/null || true
+
+exit 0

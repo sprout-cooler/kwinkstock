@@ -1,0 +1,22 @@
+#!/bin/bash
+# upgrade_init —— 升级前执行：停掉旧容器，升级期间不占资源。
+# 幂等：重复执行不报错。
+
+COMPOSE_FILE="${TRIM_APPDEST}/app/docker/docker-compose.yaml"
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE" 2>/dev/null || true; }
+
+if [ -f "$COMPOSE_FILE" ]; then
+  if docker compose version >/dev/null 2>&1; then
+    docker compose --project-name kwinkstock -f "$COMPOSE_FILE" down --remove-orphans >> "$LOG_FILE" 2>&1 || true
+  elif command -v docker-compose >/dev/null 2>&1; then
+    docker-compose --project-name kwinkstock -f "$COMPOSE_FILE" down --remove-orphans >> "$LOG_FILE" 2>&1 || true
+  fi
+fi
+
+# 残留 socket 会让新容器 listen 失败
+rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+
+log "upgrade_init: stopped old container"
+exit 0

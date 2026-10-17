@@ -1,0 +1,29 @@
+[
+  {
+    "ts": "2026-10-17T09:34:03.004Z",
+    "appname": "kwinkmater",
+    "version": "0.1.7",
+    "platform": "all",
+    "fpk": "kwinkmater_0.1.7_all_20261017.fpk",
+    "commit": null,
+    "note": "M0-M3 首个版本：入库预览/整理检索/采集插件"
+  },
+  {
+    "ts": "2026-10-17T09:35:23.763Z",
+    "appname": "kwinkmater",
+    "version": "0.1.8",
+    "platform": "all",
+    "fpk": "kwinkmater_0.1.8_all_20261017.fpk",
+    "commit": null,
+    "note": "M0-M3 首个版本：入库预览/整理检索/采集插件"
+  },
+  {
+    "ts": "2026-10-17T10:42:29.806Z",
+    "appname": "kwinkstock",
+    "version": "0.1.9",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.9_all_20261017.fpk",
+    "commit": null,
+    "note": "项目更名为 KwinkStock 素材库（appname kwinkstock）"
+  }
+]

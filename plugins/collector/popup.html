@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>采集到素材库</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="title">
+      <strong>采集到素材库</strong>
+      <span id="page-host" class="muted"></span>
+    </div>
+    <div class="spacer"></div>
+    <button id="btn-options" class="icon-btn" title="设置">⚙</button>
+  </header>
+
+  <div id="notice" class="notice hidden"></div>
+
+  <div id="toolbar" class="toolbar hidden">
+    <label class="check">
+      <input type="checkbox" id="sel-all" />
+      <span id="sel-count">全选</span>
+    </label>
+    <select id="filter-kind" class="mini-select" title="按类型筛选">
+      <option value="">全部类型</option>
+      <option value="image">仅图片</option>
+      <option value="video">仅视频</option>
+    </select>
+    <select id="filter-size" class="mini-select" title="按最小尺寸筛选">
+      <option value="0">全部尺寸</option>
+      <option value="480">≥480px</option>
+      <option value="800">≥800px</option>
+      <option value="1600">≥1600px</option>
+    </select>
+    <select id="tag-select" class="mini-select" title="入库时打标签">
+      <option value="">不标签</option>
+    </select>
+  </div>
+
+  <main id="grid" class="grid"></main>
+
+  <footer class="foot hidden" id="foot">
+    <div id="status" class="status">准备就绪</div>
+    <button id="btn-import" class="primary">采集选中项</button>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

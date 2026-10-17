@@ -1,0 +1,12 @@
+#!/bin/bash
+# upgrade_callback —— 升级完成后执行。
+# 数据（DB / 缩略图 / 转码代理）都在 ${TRIM_PKGVAR}，随升级保留；
+# 数据库结构变更由应用启动时的幂等迁移处理（CREATE TABLE IF NOT EXISTS + 增量 ALTER）。
+# 这里只清一下残留 socket，启动交给系统按 ctl_stop 语义进行。
+
+rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+
+echo "$(date '+%Y-%m-%d %H:%M:%S') - upgrade_callback: ready, data preserved in TRIM_PKGVAR" \
+  >> "${TRIM_PKGVAR}/app.log" 2>/dev/null || true
+
+exit 0
