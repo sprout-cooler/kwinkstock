@@ -42,7 +42,7 @@
     "version": "0.1.11",
     "platform": "all",
     "fpk": "kwinkstock_0.1.11_all_20261017.fpk",
-    "commit": "ebf8cf1",
+    "commit": "9afdf1d",
     "note": "修复 Dockerfile 构建输入缺失导致容器启动崩溃（安装卡 80%）"
   }
 ]
