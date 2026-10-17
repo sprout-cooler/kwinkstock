@@ -35,5 +35,14 @@
     "commit": "8e70ead",
     "note": "修复 compose 变量插值：bash 参数展开导致 fnOS 安装失败",
     "commitNote": "修复代码所在提交；此后若再有 build-log 回填类提交，该值指向打包时的代码状态"
+  },
+  {
+    "ts": "2026-10-17T16:07:19.590Z",
+    "appname": "kwinkstock",
+    "version": "0.1.11",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.11_all_20261017.fpk",
+    "commit": "ebf8cf1",
+    "note": "修复 Dockerfile 构建输入缺失导致容器启动崩溃（安装卡 80%）"
   }
 ]

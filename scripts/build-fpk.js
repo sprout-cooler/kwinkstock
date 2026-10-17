@@ -359,6 +359,77 @@ function createAnnotatedTag(tag, fpkName) {
 }
 
 /**
+ * Dockerfile 构建输入门禁。
+ *
+ * ⚠️ 背景（真实踩过）：fpk 包内【不含 src】（被 slim 排除），只有 dist。
+ *   Dockerfile 若用 `COPY server/ /srv/server/`，运行时镜像里既没有 dist 也编不出
+ *   产物，容器启动即 "Cannot find module '/srv/server/dist/index.js'"，
+ *   fnOS 反复重启 → 安装进度卡在 80% 直到超时回滚。
+ *   真实机日志确认过这个症状，且本地 fnpack 校验完全查不出来（它只看包结构）。
+ *
+ * 这里在打包期静态检查三件事：
+ *   1. Dockerfile 是否显式 COPY server/dist 与 web/dist（不能只 COPY server/）；
+ *   2. dist 关键文件此刻是否真的存在（可能没跑 build 或被 slim 误排）；
+ *   3. Dockerfile 是否 COPY 了 slim 会移走的目录（src / node_modules / samples）。
+ */
+function checkDockerInputs(dir) {
+  const problems = [];
+  const dockerfile = path.join(dir, "app/docker/Dockerfile");
+  if (!fs.existsSync(dockerfile)) return; // 纯静态 fpk 无 Dockerfile，跳过
+
+  const df = fs.readFileSync(dockerfile, "utf8");
+  const lines = df.split(/\r?\n/);
+  const copyLines = lines.map((l) => l.trim()).filter((l) => /^COPY\s/i.test(l));
+
+  // 1) 必须显式 COPY dist
+  const hasServerDist = copyLines.some((l) => /COPY\s+server\/dist\b/i.test(l));
+  const hasWebDist = copyLines.some((l) => /COPY\s+web\/dist\b/i.test(l));
+  if (!hasServerDist) {
+    problems.push("Dockerfile 未显式 `COPY server/dist`（只 COPY server/ 不会带 dist 进镜像：包内无 src）");
+  }
+  if (!hasWebDist) {
+    problems.push("Dockerfile 未显式 `COPY web/dist`");
+  }
+  // 反向：不能整目录 COPY server/ 或 web/
+  for (const l of copyLines) {
+    if (/COPY\s+server\/\s/i.test(l)) {
+      problems.push(`Dockerfile 整目录 COPY server/：包内无 src，产物不会被拷进去 → ${l}`);
+    }
+    if (/COPY\s+web\/\s/i.test(l)) {
+      problems.push(`Dockerfile 整目录 COPY web/：应只 COPY web/dist → ${l}`);
+    }
+  }
+
+  // 2) dist 关键文件此刻必须存在
+  for (const [rel, must] of [
+    ["app/server/dist/index.js", "后端入口（先跑 npm run build）"],
+    ["app/web/dist/index.html", "前端产物（先跑 npm run build）"],
+  ]) {
+    if (!fs.existsSync(path.join(dir, rel))) {
+      problems.push(`${rel} 缺失：${must}`);
+    }
+  }
+
+  // 3) 不能 COPY slim 会移走的目录
+  const slimmed = ["src", "node_modules", "samples"];
+  for (const l of copyLines) {
+    for (const d of slimmed) {
+      if (new RegExp(`COPY\\s+[^\\s]*\\b${d}\\b`, "i").test(l)) {
+        problems.push(`Dockerfile COPY 了 slim 会移走的 ${d}/：包内不存在该目录 → ${l}`);
+      }
+    }
+  }
+
+  if (problems.length) {
+    console.error("❌ Dockerfile 构建输入有问题，装到 fnOS 上会表现为「安装卡在 80%」或容器启动即崩：");
+    for (const p of problems) console.error(`   - ${p}`);
+    console.error("   本地无法靠 fnpack 校验发现这些问题（它只校验包结构）。");
+    process.exit(1);
+  }
+  console.log("🔍 Dockerfile 构建输入检查通过（dist 存在且被显式 COPY）");
+}
+
+/**
  * 编码清洗：fnOS 跑在 Linux 上，交给它的文本文件必须是 UTF-8 无 BOM + LF。
  * Windows 上编辑很容易带入 CRLF 或 UTF-8 BOM，导致 cmd/* 脚本
  * "bad interpreter: /bin/bash^M" 直接起不来（password 项目已踩过这个坑）。
@@ -592,6 +663,8 @@ function build(packDir, opts) {
   //      而门禁正是要检查那份文件）。fnpack 的包结构校验查不出这类问题，
   //      留给用户在 fnOS 上点安装才炸就太晚了。
   checkComposeInterpolation(dir);
+  // 2.6) Dockerfile 构建输入门禁：同样要在 slim 之前（它检查的是会被 slim 移走的 dist）
+  checkDockerInputs(dir);
 
   const staged = stageFnpack(fnpackInTools);
   const moved = slim(dir);

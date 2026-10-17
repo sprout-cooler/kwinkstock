@@ -35,19 +35,37 @@ ENV HOME=/tmp \
 WORKDIR /srv
 
 # 先装依赖再拷源码：改代码不重装依赖，充分利用构建缓存
-# better-sqlite3 需要编译工具链（node-gyp），装完即删，减小镜像
-COPY server/package*.json /srv/server/package.json
+COPY server/package*.json /srv/server/
+# better-sqlite3 在多数平台直接用 prebuilt，但缺 prebuilt 时会回落到 node-gyp 现场编译，
+# 因此工具链必须【在 npm 安装阶段就位】，装完再删。
+# ⚠️ 上一版把工具链放在同一层里 apt-get purge，构建日志显示 better-sqlite3 目录下
+#    只有 LICENSE/README/binding.gyp、缺 build/Release/*.node → 运行时报
+#    "Cannot find module '/srv/server/dist/index.js'"，fnOS 反复重启卡在 80%。
 RUN set -eux; \
-    apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
-    && rm -rf /var/lib/apt/lists/*; \
-    cd /srv/server && npm ci --omit=dev || npm install --omit=dev; \
-    cd /srv && apt-get purge -y python3 make g++ && apt-get autoremove -y; \
-    rm -rf /var/lib/apt/lists/*
+    apt-get update; \
+    apt-get install -y --no-install-recommends python3 make g++ ca-certificates; \
+    cd /srv/server; \
+    npm ci --omit=dev --no-audit --no-fund; \
+    # 必须验证原生模块真的可加载：build 失败时 npm ci 可能仍返回 0（走了 fallback 分支）
+    node -e "require('better-sqlite3'); require('sharp'); console.log('native modules OK')"
 
-COPY server/ /srv/server/
+# 拷后端【编译产物】。fpk 包内不含 src/（被 slim 排除），dist 是运行必需，
+# 这里显式校验存在性，缺失就让构建失败，而不是留到运行时才崩。
+COPY server/dist/ /srv/server/dist/
+RUN set -eux; \
+    test -f /srv/server/dist/index.js || { echo "FATAL: server/dist/index.js 缺失——打包时未生成构建产物" >&2; exit 1; }; \
+    ls /srv/server/dist | head -20
+
+# 删编译工具链：必须在原生模块【构建成功并自检通过】之后，才能 purge。
+# 否则等于把刚编出来的 .node 依赖链一起废掉。
+RUN set -eux; \
+    apt-get purge -y python3 make g++; \
+    apt-get autoremove -y; \
+    rm -rf /var/lib/apt/lists/*
 
 # 前端产物：由构建脚本提前生成 app/web/dist 打进镜像
 COPY web/dist/ /srv/web/dist/
+RUN test -f /srv/web/dist/index.html || { echo "FATAL: web/dist/index.html 缺失" >&2; exit 1; }
 
 # 创建挂载点（属主留给运行时；应用层 DATA_DIR 不可写时降级到 /tmp）
 RUN mkdir -p /data/thumbs /data/proxy /library
