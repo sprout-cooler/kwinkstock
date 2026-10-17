@@ -82,12 +82,27 @@ tar -tzf releases/*.fpk
 ## 采集插件
 
 ```bash
-node plugins/collector/build.mjs     # 产出 dist/chrome 与 dist/firefox
+node plugins/collector/build.mjs                    # 构建双端（目录 + zip）
+node plugins/collector/build.mjs chrome             # 只构建 Chrome/Edge
+node plugins/collector/build.mjs --bump patch       # 递增插件版本后构建
 ```
 
-- Chrome / Edge：`chrome://extensions` → 开发者模式 → 加载已解压的扩展程序 → 选 `dist/chrome`
-- Firefox：`about:debugging` → 临时载入附加组件 → 选 `dist/firefox/manifest.json`
+产物在 `plugins/collector/dist/`：
+
+| 产物 | 用途 |
+|---|---|
+| `chrome/` | Chrome / Edge 本地加载调试 |
+| `firefox/` | Firefox 本地加载调试 |
+| `kwinkstock-collector_<版本>_chrome.zip` | 分发 / 浏览器商店上传 |
+| `kwinkstock-collector_<版本>_firefox.zip` | 分发 / AMO 上传 |
+
+- 本地加载：Chrome/Edge → `chrome://extensions` → 开发者模式 → 加载已解压的扩展程序 → 选 `dist/chrome`
+- Firefox → `about:debugging` → 临时载入附加组件 → 选 `dist/firefox/manifest.json`
 - Token：在素材库「设置 → 采集插件」生成，填进插件设置页
+
+> ⚠️ **插件版本号独立于 fpk 应用版本**：浏览器商店对扩展有独立的递增与兼容要求，
+> NAS 应用发版不应该带动插件版本变化。改插件代码时用 `--bump` 递增一次即可。
+> 版本号维护在 `plugins/collector/manifest.{chrome,firefox}.json`（两端必须同版本）。
 
 ## 安装到 NAS
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KwinkStock 素材采集",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "把网页上的图片和视频一键存入 NAS 素材库，并保留来源链接。",
   "action": {
     "default_popup": "popup.html",
@@ -19,13 +19,27 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["storage", "alarms", "activeTab", "scripting"],
+  "permissions": [
+    "storage",
+    "alarms",
+    "activeTab",
+    "scripting"
+  ],
   "host_permissions": [],
-  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["browser-api.js", "content.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "browser-api.js",
+        "content.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     }
