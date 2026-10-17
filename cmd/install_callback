@@ -4,7 +4,12 @@
 
 VAR_DIR="${TRIM_PKGVAR}"
 DATA_DIR="${VAR_DIR}/data"
-SHARE_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+
+# 素材库共享目录：必须与 app/docker/docker-compose.yaml 里的挂载源完全一致，
+# 否则 compose 会因源目录不存在而建出空目录（或直接报错），表现为「装上了但素材库是空的」。
+# config/resource 的 data-share 声明为 "kwinkstock/library"
+# → 宿主路径 = ${TRIM_APPDEST}/share/kwinkstock/library
+SHARE_DIR="${TRIM_APPDEST}/share/kwinkstock/library"
 
 mkdir -p "$VAR_DIR" "$DATA_DIR" "$DATA_DIR/thumbs" "$DATA_DIR/proxy" 2>/dev/null || true
 

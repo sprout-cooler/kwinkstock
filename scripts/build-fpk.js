@@ -273,6 +273,18 @@ function archiveToReleases(packDir, fpkPath) {
     dst = path.join(releases, `${appname}_${version}_${platform}_${date}_${n++}.fpk`);
   }
   fs.copyFileSync(fpkPath, dst);
+
+  // fnpack build 会在【包目录根】留下未版本化的原始产物（{appname}.fpk）。
+  // check_fpk_package.py 把它判为 ERROR（「产物只能留在 releases/」），
+  // 而且它不进 git、也不带版本号，属于该清掉的中间文件——归档副本已就位，
+  // 这里直接移走而不是删除，保证不丢数据。
+  if (path.resolve(fpkPath) !== path.resolve(dst)) {
+    try {
+      fs.rmSync(fpkPath, { force: true });
+      console.log("🧹 已清理包目录下的未版本化中间产物: " + path.basename(fpkPath));
+    } catch { /* 清理失败不阻断构建，下次手工处理即可 */ }
+  }
+
   console.log(`📦 已归档（不覆盖）: ${dst}`);
   return dst;
 }
@@ -353,6 +365,46 @@ function createAnnotatedTag(tag, fpkName) {
  * 打包前做一次字节级清洗 + 回读校验，确保包内文本可执行。
  */
 const TEXT_EXT = new Set([".sh", ".yaml", ".yml", ".json", ".js", ".mjs", ".cjs", ".ts", ".vue", ".html", ".css", ".md", ".txt", ".ini", ""]);
+
+/**
+ * docker-compose 变量插值门禁。
+ *
+ * ⚠️ 这类错误【不会】体现在 fnpack 的包结构校验里，而是等到用户在 fnOS 上点安装、
+ *    compose 解析 compose 文件时才炸：「无法安装 xxx / invalid interpolation format」。
+ *    本机无 Docker 时根本验不到，只能靠打包期静态拦。
+ *
+ * compose 只支持 ${VAR} 与 ${VAR:-default}；bash 的 ${VAR%%:*} / ${VAR#*} / ${VAR%suffix}
+ * 会直接让解析失败。本项目曾在素材目录挂载上用了 ${TRIM_DATA_SHARE_PATHS%%:*}，
+ * 导致整包安装失败（已修复为 ${TRIM_APPDEST}/share/kwinkstock/library）。
+ */
+function checkComposeInterpolation(dir) {
+  const composeFiles = ["app/docker/docker-compose.yaml", "app/docker/docker-compose.yml"];
+  const problems = [];
+  for (const rel of composeFiles) {
+    const p = path.join(dir, rel);
+    if (!fs.existsSync(p)) continue;
+    const text = fs.readFileSync(p, "utf8");
+    text.split(/\r?\n/).forEach((line, i) => {
+      // 跳过纯注释行：注释里可以写反例做教学，compose 解析器不读它
+      if (/^\s*#/.test(line)) return;
+      const m = /\$\{([A-Za-z_][A-Za-z0-9_]*)([%#])([^}]*)\}/.exec(line);
+      if (m) {
+        problems.push({ file: rel, line: i + 1, text: line.trim(), snippet: m[0] });
+      }
+    });
+  }
+  if (problems.length) {
+    console.error("❌ docker-compose 存在 bash 专属参数展开，fnOS 安装时会报 invalid interpolation format：");
+    for (const p of problems) {
+      console.error(`   ${p.file}:${p.line}  ${p.snippet}`);
+      console.error(`     ${p.text}`);
+    }
+    console.error("   compose 只支持 ${VAR} 与 ${VAR:-default}；");
+    console.error('   请改用 ${TRIM_APPDEST}/share/<data-share 声明的 name> 之类的固定路径。');
+    process.exit(1);
+  }
+  console.log("🔍 docker-compose 变量插值检查通过（无 bash 专属语法）");
+}
 
 function normalizeTextFiles(dir) {
   let fixed = 0;
@@ -535,6 +587,12 @@ function build(packDir, opts) {
 
   // 2) 先定位 fnpack（必须在 slim 之前：slim 会把 .tools/ 移出包目录），
   const fnpackInTools = requireFnpack();
+
+  // 2.5) compose 变量插值门禁：必须在 slim 之前跑（slim 会把 app/docker 移走，
+  //      而门禁正是要检查那份文件）。fnpack 的包结构校验查不出这类问题，
+  //      留给用户在 fnOS 上点安装才炸就太晚了。
+  checkComposeInterpolation(dir);
+
   const staged = stageFnpack(fnpackInTools);
   const moved = slim(dir);
   let builtOk = false;

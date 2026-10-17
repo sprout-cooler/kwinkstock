@@ -25,5 +25,14 @@
     "fpk": "kwinkstock_0.1.9_all_20261017.fpk",
     "commit": "db29fb3",
     "note": "项目更名为 KwinkStock 素材库（appname kwinkstock）"
+  },
+  {
+    "ts": "2026-10-17T14:41:39.164Z",
+    "appname": "kwinkstock",
+    "version": "0.1.10",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.10_all_20261017.fpk",
+    "commit": "eea2e3b",
+    "note": "修复 compose 变量插值：bash 参数展开导致 fnOS 安装失败"
   }
 ]
