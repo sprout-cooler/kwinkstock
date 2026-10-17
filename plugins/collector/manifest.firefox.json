@@ -52,7 +52,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "kwinkstock-collector@example.com",
+      "id": "kwinkstock-collector@kwink.cn",
       "strict_min_version": "115.0"
     }
   }
