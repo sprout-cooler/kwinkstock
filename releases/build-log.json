@@ -44,5 +44,14 @@
     "fpk": "kwinkstock_0.1.11_all_20261017.fpk",
     "commit": "9afdf1d",
     "note": "修复 Dockerfile 构建输入缺失导致容器启动崩溃（安装卡 80%）"
+  },
+  {
+    "ts": "2026-10-18T00:47:02.793Z",
+    "appname": "kwinkstock",
+    "version": "0.1.12",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.12_all_20261018.fpk",
+    "commit": "62445e8",
+    "note": "修复 .dockerignore 误排除 dist + compose build context + 镜像版本标签"
   }
 ]

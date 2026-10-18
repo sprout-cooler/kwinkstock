@@ -169,8 +169,34 @@ function planBump(manifestPath, level) {
 }
 
 /** 把计算好的版本号写回 manifest.version（兼容行尾注释） */
-function writeManifestVersion(manifestPath, newV) {
-  const lines = fs.readFileSync(manifestPath, "utf8").split(/\r?\n/);
+/**
+ * 把版本号同步进 compose 的 image 标签。
+ *
+ * ⚠️ 为什么必须有版本化标签：fnOS 安装时若本地已存在同名镜像，Docker 会直接复用
+ *    旧镜像而不重建 —— 表现为「装上了但容器起不来 / 还是旧行为」。
+ *    标签带版本后，每版都是新标签，不会误命中上一版缓存。
+ */
+function syncComposeImageTag(packDir, version) {
+  const composePath = path.join(packDir, "app/docker/docker-compose.yaml");
+  if (!fs.existsSync(composePath)) return;
+  const original = fs.readFileSync(composePath, "utf8");
+  const updated = original.replace(
+    /(\n\s*image:\s*kwinkstock:)\$\{IMAGE_TAG:-[^}]+\}/,
+    `$1${version}`
+  );
+  if (updated === original) {
+    // 已经是字面量版本号了，说明上一轮同步过；只在版本不一致时报错提示
+    const m = /\n\s*image:\s*kwinkstock:([^\s$][^\s]*)/.exec(original);
+    if (m && m[1] !== version) {
+      console.log(`ℹ️  compose image 标签为 ${m[1]}，与 manifest ${version} 不同（确认是否有意为之）`);
+    }
+    return;
+  }
+  fs.writeFileSync(composePath, updated, "utf8");
+  console.log(`🏷️  compose image 标签已同步为版本: kwinkstock:${version}`);
+}
+
+function writeManifestVersion(manifestPath, newV) {  const lines = fs.readFileSync(manifestPath, "utf8").split(/\r?\n/);
   let idx = -1;
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*version\s*=/i.test(lines[i])) { idx = i; break; }
@@ -420,6 +446,44 @@ function checkDockerInputs(dir) {
     }
   }
 
+  // 4) .dockerignore 不能排除构建必需的 dist
+  //    ⚠️ 这是踩过的坑：.dockerignore 里写了 `server/dist`，docker build 直接报
+  //       `failed to compute cache key: "/server/dist": not found`。
+  //       必须在构建上下文里【保留】dist —— 它是 Dockerfile COPY 的唯一来源。
+  const diPath = path.join(dir, "app/.dockerignore");
+  if (fs.existsSync(diPath)) {
+    const di = fs.readFileSync(diPath, "utf8");
+    di.split(/\r?\n/).forEach((line, i) => {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) return;
+      // 匹配 server/dist、**/dist、dist/ 等会命中构建必需产物的排除项
+      if (/^\*?\*?\/?(server\/dist|web\/dist|dist)\/?$/.test(t) || /^\*\*\/dist$/.test(t)) {
+        problems.push(`app/.dockerignore:${i + 1} 排除了 ${t} —— dist 是 Dockerfile COPY 的唯一来源，排除后 docker build 必然失败`);
+      }
+    });
+  }
+
+  // 5) compose 的 build.context 必须能同时容纳 server/ 与 web/
+  //    fnpack 把 app/ 摊平后 docker/ server/ web/ 成为同级兄弟，
+  //    所以 context 要写 `..`（应用根）；写 `.`（= docker/ 自己）就找不到 server/。
+  const composePath = path.join(dir, "app/docker/docker-compose.yaml");
+  if (fs.existsSync(composePath)) {
+    const cf = fs.readFileSync(composePath, "utf8");
+    const ctx = /^\s*context:\s*(\S+)/m.exec(cf);
+    const df = /^\s*dockerfile:\s*(\S+)/m.exec(cf);
+    if (!ctx) {
+      problems.push("compose 未声明 build.context");
+    } else if (ctx[1] === "." || ctx[1] === "./") {
+      problems.push("build.context 是 `.`（= docker/ 目录自己），server/ 与 web/ 不在上下文内，COPY server/dist/ 会失败；应为 `..`");
+    }
+    if (!df) {
+      problems.push("compose 未声明 build.dockerfile");
+    } else if (!df[1].startsWith("docker/")) {
+      // dockerfile 相对 context 解析；context=`..` 时应为 `docker/Dockerfile`
+      problems.push(`build.dockerfile 为 ${df[1]}：它是相对 context 解析的，context=\`..\` 时应为 \`docker/Dockerfile\``);
+    }
+  }
+
   if (problems.length) {
     console.error("❌ Dockerfile 构建输入有问题，装到 fnOS 上会表现为「安装卡在 80%」或容器启动即崩：");
     for (const p of problems) console.error(`   - ${p}`);
@@ -655,6 +719,8 @@ function build(packDir, opts) {
   // 1c) 校验通过，写回 manifest —— 每个 fpk 都带唯一新版本
   writeManifestVersion(manifestPath, bump.newV);
   console.log(`🔖 版本号 ${bump.oldV} → ${bump.newV}（已写回 manifest，禁止复用旧版本号）`);
+  // 镜像标签必须跟着版本走，否则 fnOS 会复用上一版镜像缓存（升级不生效的头号坑）
+  syncComposeImageTag(dir, bump.newV);
 
   // 2) 先定位 fnpack（必须在 slim 之前：slim 会把 .tools/ 移出包目录），
   const fnpackInTools = requireFnpack();

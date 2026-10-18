@@ -1,7 +1,13 @@
 # 构建上下文瘦身（注意：fnpack 不看它，打包脚本必须另做 slim）
+#
+# ⚠️ 绝对不要排除 server/dist 与 web/dist！
+#    Dockerfile 靠 COPY server/dist/ 与 web/dist/ 把【编译产物】送进镜像。
+#    这里是本地开发时 Docker 打包的上下文，不是 fpk 包；fpk 包里 slim 另行处理，
+#    但 dist 必须保留（它是运行的唯一依据，src 不进包）。
+#    曾因在这里写 `server/dist` 导致 docker build 直接失败：
+#    ERROR failed to compute cache key: "/server/dist": not found
 node_modules
 **/node_modules
-server/dist
 **/.env
 **/samples
 **/*.log

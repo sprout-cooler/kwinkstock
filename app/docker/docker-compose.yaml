@@ -22,9 +22,27 @@
 services:
   api:
     build:
-      context: ..                # 构建上下文 = app/
+      # context 是【相对于 compose 文件所在目录】解析的。
+      # fnpack 把 app/ 摊平后：app/docker→docker、app/server→server、app/web→web，
+      # 三者同级；所以 compose 所在的 docker/ 的上一级 `..` 就是应用根，
+      # 而 Dockerfile 正好在包根的 docker/ 下 → 相对 context 即 `docker/Dockerfile`。
+      #
+      # ⚠️ 绝不能写 context: . (= docker/ 自己)：那样 server/ web/ 都不在上下文里，
+      #    `COPY server/dist/` 会报 "/server/dist": not found。
+      # ⚠️ 也不能写 dockerfile: Dockerfile：它是相对 context 解析的，
+      #    而 context 根下没有 Dockerfile（它在 docker/ 里）。
+      context: ..
       dockerfile: docker/Dockerfile
-    image: kwinkstock:latest
+      # 换版本号强制重建：否则镜像已存在时 Docker 直接复用旧镜像，
+      # 表现为「装了新版但还是旧行为 / 容器起不来」，是 fpk 升级的头号坑。
+      no_cache: false
+      pull: false          # 纯自建镜像，别去 Docker Hub 拉同名镜像（国内会等超时）
+    # ⚠️ 镜像标签带版本：fpk 升级时如果复用旧镜像缓存，容器跑的还是老代码，
+    #    表现为「装了新版但行为没变 / 容器起不来」。标签随 manifest.version 走，
+    #    每版都是新标签 → 不会误命中上一版缓存。
+    #    （APP_VERSION 由 compose 自身从 manifest 注入不了，这里用构建脚本回填的
+    #      具体版本；拿不到时回落 latest，靠 --no-cache 之外的层失效兜底）
+    image: kwinkstock:0.1.12
     container_name: kwinkstock-api
     restart: unless-stopped
     environment:
