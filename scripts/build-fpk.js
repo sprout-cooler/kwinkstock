@@ -180,15 +180,20 @@ function syncComposeImageTag(packDir, version) {
   const composePath = path.join(packDir, "app/docker/docker-compose.yaml");
   if (!fs.existsSync(composePath)) return;
   const original = fs.readFileSync(composePath, "utf8");
-  const updated = original.replace(
-    /(\n\s*image:\s*kwinkstock:)\$\{IMAGE_TAG:-[^}]+\}/,
-    `$1${version}`
-  );
+  // 两种形态都要覆盖：
+  //   1) image: kwinkstock:${IMAGE_TAG:-0.1.12}   ← 首次
+  //   2) image: kwinkstock:0.1.12                 ← 上一轮已被同步成字面量
+  // 只处理第 1 种会让第 2 种之后的版本永远停在旧号 → Docker 复用上一版镜像缓存，
+  // 表现为「装了新版但还是旧行为」。
+  const updated = original
+    .replace(/(\n\s*image:\s*kwinkstock:)\$\{IMAGE_TAG:-[^}]+\}/, `$1${version}`)
+    .replace(/(\n\s*image:\s*kwinkstock:)\d+\.\d+\.\d+/, `$1${version}`);
   if (updated === original) {
-    // 已经是字面量版本号了，说明上一轮同步过；只在版本不一致时报错提示
-    const m = /\n\s*image:\s*kwinkstock:([^\s$][^\s]*)/.exec(original);
+    const m = /\n\s*image:\s*kwinkstock:([^\s]+)/.exec(original);
     if (m && m[1] !== version) {
-      console.log(`ℹ️  compose image 标签为 ${m[1]}，与 manifest ${version} 不同（确认是否有意为之）`);
+      console.error(`❌ compose image 标签为 ${m[1]}，与 manifest ${version} 不同且无法自动同步`);
+      console.error("   请手动改成 image: kwinkstock:" + version);
+      process.exit(1);
     }
     return;
   }
@@ -704,6 +709,34 @@ function collectSlimTargets(dir, base = "") {
   return out;
 }
 
+/**
+ * 把一项移出包目录。
+ *
+ * ⚠️ Windows 上 renameSync 会对「有进程持有句柄」的目录抛 EPERM/-4048。
+ *    本项目实测稳定复现于 app/server/src（编辑器/索引进程会持有句柄），
+ *    直接失败会把整个工作区卡在「已移走但没搬回」的状态。
+ *    所以：先试 rename（快、跨目录同卷时是原子操作），失败则退回
+ *    copy + 递归删除（对文件锁更宽容），再失败才抛出并提示。
+ */
+function moveOutOfPack(from, to) {
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  try {
+    fs.renameSync(from, to);
+    return "rename";
+  } catch (e) {
+    if (!["EPERM", "EACCES", "EBUSY", "ENOTEMPTY", "EXDEV"].includes(e.code)) throw e;
+    // 退回复制 + 删除；删除失败也不算致命（暂存区里的副本会在还原时覆盖回去）
+    fs.cpSync(from, to, { recursive: true, force: true });
+    try {
+      fs.rmSync(from, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    } catch {
+      console.warn(`⚠️  已复制到暂存区但原目录未删除(有进程占用): ${path.relative(ROOT, from)}`);
+      console.warn(`   这不影响打包(它不会被 fnpack 收进包)，但会残留一份，处理后可手动删除。`);
+    }
+    return "copy";
+  }
+}
+
 function slim(dir) {
   const targets = collectSlimTargets(dir);
   if (!targets.length) return [];
@@ -713,8 +746,7 @@ function slim(dir) {
     const from = path.join(dir, rel);
     const to = path.join(SLIM_STORE, rel);
     if (!fs.existsSync(from)) continue;
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.renameSync(from, to);
+    moveOutOfPack(from, to);
     moved.push(rel);
   }
 
@@ -725,7 +757,7 @@ function slim(dir) {
   if (fs.existsSync(toolsDir)) {
     const dest = path.join(SLIM_STORE, "__tools_backup__");
     fs.cpSync(toolsDir, dest, { recursive: true });
-    fs.renameSync(toolsDir, path.join(path.dirname(dir), ".tools-tmp-hold"));
+    moveOutOfPack(toolsDir, path.join(path.dirname(dir), ".tools-tmp-hold"));
     moved.push(".tools");
   }
 
@@ -733,9 +765,62 @@ function slim(dir) {
   return moved;
 }
 
-function unslim(moved) {
+/**
+ * 兜底还原：进程无论怎么退出（门禁失败、未捕获异常、Ctrl+C），
+ * 都把 slim 暂存区里的东西搬回工作区。
+ *
+ * ⚠️ 这是踩过的坑：门禁里 `process.exit(1)` 会直接结束进程，
+ *    正常流程里的 `finally { unslim() }` 根本执行不到，
+ *    结果 app/server/node_modules 被留在暂存区 —— 下次构建报
+ *    `Cannot find package 'better-sqlite3'`，工作区被搞坏。
+ *    所以额外注册 exit 钩子做最后保险。
+ */
+function installSlimSafetyNet() {
   const packRoot = path.resolve(ROOT, PACK_DIR);
-  for (const rel of moved || []) {
+  let done = false;
+  const recover = () => {
+    if (done) return;
+    done = true;
+    // .tools 单独处理（它是复制到 hold 目录再搬回的）
+    const hold = path.join(path.dirname(packRoot), ".tools-tmp-hold");
+    if (fs.existsSync(hold)) {
+      const back = path.join(packRoot, ".tools");
+      try {
+        fs.rmSync(back, { recursive: true, force: true });
+        fs.renameSync(hold, back);
+        console.log("🧹 [兜底] .tools 已还原");
+      } catch { /* 尽力而为 */ }
+    }
+    if (!fs.existsSync(SLIM_STORE)) return;
+    const walk = (abs, rel = "") => {
+      for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+        const childRel = rel ? `${rel}/${e.name}` : e.name;
+        const childAbs = path.join(abs, e.name);
+        if (e.isDirectory()) walk(childAbs, childRel);
+        else {
+          const dest = path.join(packRoot, childRel);
+          try {
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.rmSync(dest, { recursive: true, force: true });
+            fs.renameSync(childAbs, dest);
+          } catch { /* 尽力而为 */ }
+        }
+      }
+    };
+    try {
+      walk(SLIM_STORE);
+      fs.rmSync(SLIM_STORE, { recursive: true, force: true });
+      console.log("🧹 [兜底] slim 暂存区已清空，工作区已还原");
+    } catch { /* 尽力而为 */ }
+  };
+  process.on("exit", recover);
+  for (const sig of ["SIGINT", "SIGTERM"]) {
+    process.on(sig, () => { recover(); process.exit(130); });
+  }
+}
+
+function unslim(moved) {
+  const packRoot = path.resolve(ROOT, PACK_DIR);  for (const rel of moved || []) {
     if (rel === ".tools") {
       // 搬回 fnpack 本体
       const hold = path.join(path.dirname(packRoot), ".tools-tmp-hold");
@@ -793,6 +878,9 @@ function build(packDir, opts) {
 
   // 2) 先定位 fnpack（必须在 slim 之前：slim 会把 .tools/ 移出包目录），
   const fnpackInTools = requireFnpack();
+
+  // 任何失败路径（门禁/异常/Ctrl+C）都要还原 slim 暂存区，否则工作区会被搞坏
+  installSlimSafetyNet();
 
   // 2.5) compose 变量插值门禁：必须在 slim 之前跑（slim 会把 app/docker 移走，
   //      而门禁正是要检查那份文件）。fnpack 的包结构校验查不出这类问题，

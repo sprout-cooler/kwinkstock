@@ -69,9 +69,10 @@ watch(
     <TaskDrawer v-if="ui.taskDrawerOpen" />
     <ToastHost />
 
-    <!-- 后端离线横幅 -->
-    <div v-if="ui.backendDown" class="offline">
-      <span>⚠ 无法连接后端服务 — 请确认 kwinkstock 已启动</span>
+    <!-- 后端异常横幅：区分「连不上」与「有响应但内容异常」，避免误导排查方向 -->
+    <div v-if="ui.backendDown || ui.healthError" class="offline">
+      <span v-if="ui.backendDown">⚠ 无法连接后端服务 — 请确认 KwinkStock 已启动</span>
+      <span v-else>⚠ {{ ui.healthError }}</span>
       <button class="btn sm" @click="ui.refreshHealth().then(() => assets.reload())">重试</button>
     </div>
   </div>

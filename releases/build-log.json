@@ -62,5 +62,14 @@
     "fpk": "kwinkstock_0.1.13_all_20261018.fpk",
     "commit": "4a528a1",
     "note": "修复网关前缀处理导致页面白屏 + healthcheck 误报 unhealthy"
+  },
+  {
+    "ts": "2026-10-18T01:45:57.309Z",
+    "appname": "kwinkstock",
+    "version": "0.1.18",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.18_all_20261018.fpk",
+    "commit": "cd922c1",
+    "note": "修复静态资源缓存头导致 304 空响应误报后端离线"
   }
 ]

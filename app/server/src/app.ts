@@ -129,7 +129,9 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       const html = injectBaseHref(fs.readFileSync(indexPath, 'utf8'), base);
       return reply
         .header('Content-Type', 'text/html; charset=utf-8')
-        .header('Cache-Control', 'no-cache')
+        // 入口 HTML 必须每次回源：升级后浏览器若一直用缓存的旧 HTML，
+        // 会继续引用旧哈希的 JS/CSS，导致「后端明明 200，前端却报离线」的假象。
+        .header('Cache-Control', 'no-store, must-revalidate')
         .send(html);
     };
 
@@ -147,8 +149,24 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
       index: false as const, // 首页由显式路由负责（要注入 base）
       wildcard: false,
       setHeaders(res: any, filePath: string) {
-        if (/\.[0-9a-f]{8,}\./i.test(path.basename(filePath))) {
+        const base = path.basename(filePath);
+        /**
+         * 缓存策略（实测踩过的坑）：
+         *
+         * ⚠️ 原判定 /\.[0-9a-f]{8,}\./i 匹配不到 Vite 产物名 —— 它要求「点 + 8位以上小写 hex + 点」，
+         *    而 Vite 是 index-D2kFsddm.js（连字符 + 8位 base64url 风格哈希）。
+         *    结果所有 JS/CSS 都落到默认 max-age=0 + etag，浏览器发条件请求拿 304。
+         *
+         * ⚠️ 304 对前端 fetch 是「无 body」的响应 → JSON.parse 失败 → 被判定成
+         *    「后端离线」→ 界面报「后端未启动或无法访问」，极具迷惑性
+         *    （实际后端日志里每个 API 都是 200）。
+         *
+         * 正确做法：带内容哈希的构建产物给 immutable 长缓存；其余（入口 HTML 等）强制 no-store。
+         */
+        if (/[.-][A-Za-z0-9_-]{8,}\.[a-z0-9]+$/.test(base)) {
           res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.header('Cache-Control', 'no-store, must-revalidate');
         }
       },
     };

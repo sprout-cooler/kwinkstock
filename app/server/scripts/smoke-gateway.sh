@@ -42,6 +42,23 @@ chk "index.html 引用了 JS 资源" 1 "$(echo "$JS" | grep -c . )"
 chk "该资源经网关可取"      200 "$(code "$B$P/$JS")"
 chk "该资源直连可取"        200 "$(code "$B/$JS")"
 
+# ⚠️ 缓存头必须分三档，否则浏览器会拿 304 空响应 / 一直用旧页面：
+#    - 带内容哈希的 JS/CSS → immutable 长缓存（内容变了文件名就变，可永久缓存）
+#    - 入口 index.html      → no-store（升级后必须回源，否则旧 HTML 会一直引用旧哈希资源）
+# 曾因正则 /\.[0-9a-f]{8,}\./i 匹配不到 Vite 的 index-D2kFsddm.js，
+# 所有资源落到默认 max-age=0+etag，浏览器条件请求拿 304（无 body），
+# 前端 JSON.parse 失败 → 误报「后端未启动或无法访问」。
+hdr() { curl -s -D - -o /dev/null "$1" | tr -d '\r' | grep -i "^cache-control:" | head -1 | sed 's/^[Cc]ache-[Cc]ontrol: *//'; }
+echo ""
+echo "【三-b】缓存策略"
+chk "带哈希 JS 为 immutable"  "public, max-age=31536000, immutable" "$(hdr "$B$P/$JS")"
+chk "入口 HTML 为 no-store"    "no-store, must-revalidate"              "$(hdr "$B$P")"
+CSSN=$(curl -s "$B$P" | grep -oE 'assets/index-[A-Za-z0-9_-]+\.css' | head -1)
+if [ -n "$CSSN" ]; then
+  chk "带哈希 CSS 为 immutable" "public, max-age=31536000, immutable" "$(hdr "$B$P/$CSSN")"
+fi
+chk "入口 HTML 含 base 前缀"   1 "$(curl -s "$B$P" | grep -c "<base href=\"${P}/\"" )"
+
 echo ""
 echo "【四】base 解析后的相对路径（模拟浏览器）"
 for rel in "api/health" "$JS"; do

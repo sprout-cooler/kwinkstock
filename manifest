@@ -7,7 +7,7 @@
 ;   3. 素材实体存 data-share 共享目录（可 SMB 直拖入库），运行数据挂 ${TRIM_PKGVAR}
 ;   4. platform=all ≠ 镜像多架构：自建镜像仍需 buildx 出 x86_64 + arm64 双架构
 appname=kwinkstock
-version=0.1.13
+version=0.1.18
 display_name=KwinkStock 素材库
 desc=本地素材库：多格式预览、标签评分状态整理、全文检索与网页采集。
 source=thirdparty
