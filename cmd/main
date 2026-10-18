@@ -41,6 +41,40 @@ check_container() {
   docker inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null | grep -q '^true$'
 }
 
+# 解析 data-share 真实宿主路径，供 compose 的 ${DATA_SHARE_HOST_DIR} 使用。
+#
+# ⚠️ 这里踩过一个很深的坑（真机实测 192.168.31.204）：
+#    data-share 声明的 "kwinkstock/library" 实际落在
+#      /vol2/@appshare/kwinkstock/library
+#    而不是 ${TRIM_APPDEST}/share（那指向 /vol2/@appcenter/kwinkstock/share，
+#    是安装目录里的空壳）。
+#    挂错的表现极具迷惑性：容器 healthy、health 与扫描接口全 200，
+#    但扫描结果 scanned:0 failed:0 —— 看起来「扫描坏了」，其实是挂在空目录上。
+#
+# 取值顺序：
+#   1. TRIM_DATA_SHARE_PATHS 的第一项（fnOS 注入，`:` 分隔）—— 最权威
+#   2. 硬编码实测路径（退化兜底：不同卷号时 @appshare 下的卷前缀可能不同）
+resolve_data_share_dir() {
+  local paths="${TRIM_DATA_SHARE_PATHS:-}"
+  local first=""
+  if [ -n "$paths" ]; then
+    first="${paths%%:*}"   # bash 参数展开（这里是 bash 脚本，可以用）
+  fi
+  if [ -n "$first" ] && [ -d "$first" ]; then
+    echo "$first"
+    return 0
+  fi
+  # 退化兜底：在常见卷前缀下找 kwinkstock/library
+  local cand
+  for cand in /vol*/@appshare/kwinkstock/library; do
+    if [ -d "$cand" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  echo "/vol2/@appshare/kwinkstock/library"
+}
+
 start_app() {
   log_msg "Starting kwinkstock..."
   [ -f "$COMPOSE_FILE" ] || { err_msg "Missing compose file: $COMPOSE_FILE"; exit 1; }
@@ -55,6 +89,17 @@ start_app() {
 
   # 启动前建好运行数据目录（DB / 缩略图 / 代理缓存），避免容器内 root 建目录后宿主属主错乱
   mkdir -p "${TRIM_PKGVAR}/data" "${TRIM_PKGVAR}/data/thumbs" "${TRIM_PKGVAR}/data/proxy" 2>/dev/null || true
+
+  # 素材目录由 fnOS 的 data-share 创建并授权，这里【不要 mkdir -p】：
+  # 自行创建同名目录会在安装目录下造出一个空壳，把真实共享目录遮住，
+  # 导致「扫描扫不到任何文件」。找不到就让它退化到兜底路径。
+  DATA_SHARE_HOST_DIR="$(resolve_data_share_dir)"
+  export DATA_SHARE_HOST_DIR
+  if [ ! -d "$DATA_SHARE_HOST_DIR" ]; then
+    log_msg "WARN: data-share dir not found: $DATA_SHARE_HOST_DIR (素材目录需在 fnOS「应用文件」中查看)"
+  else
+    log_msg "data-share host dir: $DATA_SHARE_HOST_DIR"
+  fi
 
   if ! compose up -d --remove-orphans >> "$LOG_FILE" 2>&1; then
     err_msg "docker compose up failed, see $LOG_FILE"

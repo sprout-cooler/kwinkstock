@@ -10,12 +10,14 @@
 #   3. 运行数据（DB/缩略图/转码代理/日志）挂 ${TRIM_PKGVAR}，升级保留
 #   4. 素材实体挂 data-share 共享目录，容器内固定为 /library
 #      → 用户可以直接用 SMB 把素材拖进共享目录，扫描器自动入库
-#      ⚠️ 挂载源只能写简单形态的变量引用。
-#         compose 只认 ${VAR} 与 ${VAR:-default}，不支持 bash 的 %%:* / %:* 参数展开；
-#         硬写会让【整个应用安装失败】并报 "invalid interpolation format"（已踩过）。
-#         所以不要用 ${TRIM_DATA_SHARE_PATHS%%:*} 去取「共享路径列表的第一项」——
-#         直接按 fnOS 的目录规则拼路径即可：config/resource 里 data-share 声明的
-#         name 是 "kwinkstock/library"，对应 ${TRIM_APPDEST}/share/kwinkstock/library。
+#      ⚠️ 挂载源【不是】${TRIM_APPDEST}/share。真机实测（192.168.31.204）：
+#         data-share 的真实宿主路径是 /vol2/@appshare/<appname>/<name>，
+#         而 ${TRIM_APPDEST}/share 指向 /vol2/@appcenter/<app>/share
+#         —— 安装目录里的空壳（若脚本自行 mkdir 还会被它遮住）。
+#         挂错时容器 healthy、API 全 200、扫描 state=done，
+#         但 scanned:0 failed:0，什么都扫不到。
+#         真实路径由 cmd/main 的 resolve_data_share_dir() 解析，
+#         经 DATA_SHARE_HOST_DIR 传入下面 volumes。
 #   5. container_name 必须与 cmd/main 的 status 检查用名一致（kwinkstock-api）
 #   6. healthcheck + 应用层连接重试双保险，避免首启 502
 
@@ -42,7 +44,7 @@ services:
     #    每版都是新标签 → 不会误命中上一版缓存。
     #    （APP_VERSION 由 compose 自身从 manifest 注入不了，这里用构建脚本回填的
     #      具体版本；拿不到时回落 latest，靠 --no-cache 之外的层失效兜底）
-    image: kwinkstock:0.1.18
+    image: kwinkstock:0.1.19
     container_name: kwinkstock-api
     restart: unless-stopped
     environment:
@@ -57,9 +59,19 @@ services:
     volumes:
       - ${TRIM_APPDEST}:/host            # 网关 socket 所在目录
       - ${TRIM_PKGVAR}/data:/data        # DB / thumbs / proxy（升级保留）
-      # 素材实体：config/resource 里 data-share 声明的是 "kwinkstock/library"，
-      # 对应宿主机的 ${TRIM_APPDEST}/share/kwinkstock/library。
-      - ${TRIM_APPDEST}/share/kwinkstock/library:/library   # 可 SMB 直拖素材入库
+      # 素材实体：data-share 声明的是 "kwinkstock/library"。
+      # ⚠️ 挂载源【不是】${TRIM_APPDEST}/share —— 真机实测（192.168.31.204）：
+      #    共享数据实际落在 /vol2/@appshare/<appname>/<name>，即
+      #    /vol2/@appshare/kwinkstock/library；而 ${TRIM_APPDEST}/share 指向
+      #    /vol2/@appcenter/kwinkstock/share（安装目录里的空壳，我误建的）。
+      #    挂错的表现极具迷惑性：容器 healthy、health 与扫描接口全 200，
+      #    但 scanned:0 failed:0 ——「扫不出东西」，像扫描坏了，其实是挂在空目录上。
+      #
+      #    优先用 data-share 注入的路径列表第一项（fnOS 保证它指向真实目录），
+      #    取不到时回落到实测路径。compose 不支持 bash 的 %%:*，所以 install_init
+      #    用 shell 算出第一项并写进 TRIM_PKGVAR/data-share-path，
+      #    install_callback 导出为 DATA_SHARE_HOST_DIR 后由下面引用。
+      - ${DATA_SHARE_HOST_DIR:-/vol2/@appshare/kwinkstock/library}:/library
     healthcheck:
       # ⚠️ 不能硬打 TCP 8787：fnOS 网关形态下 SOCKET_PATH 非空，服务只监听 Unix Socket，
       #    TCP 端口根本没开 → healthcheck 永远失败、容器被标 unhealthy，

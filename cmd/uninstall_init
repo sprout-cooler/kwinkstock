@@ -2,7 +2,8 @@
 # uninstall_init —— 卸载前执行：确保容器彻底停下。
 #
 # ⚠️ 数据去向说明（重要）：
-#   - 素材实体在 data-share 共享目录（${TRIM_DATA_SHARE_PATHS%%:*}），
+#   - 素材实体在 data-share 共享目录（真机实测位置形如
+#     /vol2/@appshare/kwinkstock/library，即 fnOS「应用文件」里看到的那一层），
 #     那是用户自己的素材，系统不会替用户删除。
 #   - 索引与缩略图在 ${TRIM_PKGVAR}/data（DB、thumbs、proxy），应用中心卸载会随 var 清理。
 #   - 如需保留索引备份，卸载前请先在素材库里导出/备份。

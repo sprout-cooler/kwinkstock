@@ -556,6 +556,40 @@ function checkDockerInputs(dir) {
       // dockerfile 相对 context 解析；context=`..` 时应为 `docker/Dockerfile`
       problems.push(`build.dockerfile 为 ${df[1]}：它是相对 context 解析的，context=\`..\` 时应为 \`docker/Dockerfile\``);
     }
+
+    // 6) 素材挂载源不能是 ${TRIM_APPDEST}/share
+    //    ⚠️ 真机实测（192.168.31.204）踩过：data-share 的真实宿主路径是
+    //       /vol2/@appshare/<appname>/<name>，而 ${TRIM_APPDEST}/share 指向
+    //       /vol2/@appcenter/<app>/share —— 安装目录里的空壳。
+    //       挂错的表现极具迷惑性：容器 healthy、所有 API 返回 200、
+    //       扫描任务 state=done，但 scanned:0 failed:0，什么都扫不到。
+    //    这里静态拦住「直接拿 APPDEST/share 当数据目录」的写法。
+    const volLines = cf.split(/\r?\n/).map((l) => l.trim());
+    for (const l of volLines) {
+      if (!l.startsWith("-") || !l.includes(":/")) continue;
+      const m = /\$\{TRIM_APPDEST\}\/share[^:]*:(.+)$/.exec(l);
+      if (m) {
+        problems.push(
+          `素材挂载源用了 \${TRIM_APPDEST}/share（→ ${m[1]}）：data-share 实际在 /vol*/@appshare/<appname>/<name>，` +
+          `APPDEST/share 是安装目录里的空壳，挂着它扫描永远扫不到文件。应改用 \${DATA_SHARE_HOST_DIR}`
+        );
+      }
+    }
+  }
+
+  // 7) install_callback 不能 mkdir 素材目录
+  //    自行 mkdir 会在安装目录下造出同名空壳，把真实共享目录遮住 —— 同上症状。
+  const installCb = path.join(dir, "cmd/install_callback");
+  if (fs.existsSync(installCb)) {
+    const cb = fs.readFileSync(installCb, "utf8");
+    cb.split(/\r?\n/).forEach((line, i) => {
+      if (/mkdir\s+-p\s+.*(SHARE_DIR|DATA_SHARE|\/share)/i.test(line)) {
+        problems.push(
+          `cmd/install_callback:${i + 1} mkdir 了素材共享目录 —— 会在安装目录下造出空壳遮住真实共享目录，` +
+          `导致扫描永远扫不到文件。共享目录由 fnOS 创建，脚本只应读取不创建`
+        );
+      }
+    });
   }
 
   if (problems.length) {

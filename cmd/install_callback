@@ -5,17 +5,25 @@
 VAR_DIR="${TRIM_PKGVAR}"
 DATA_DIR="${VAR_DIR}/data"
 
-# 素材库共享目录：必须与 app/docker/docker-compose.yaml 里的挂载源完全一致，
-# 否则 compose 会因源目录不存在而建出空目录（或直接报错），表现为「装上了但素材库是空的」。
-# config/resource 的 data-share 声明为 "kwinkstock/library"
-# → 宿主路径 = ${TRIM_APPDEST}/share/kwinkstock/library
-SHARE_DIR="${TRIM_APPDEST}/share/kwinkstock/library"
-
 mkdir -p "$VAR_DIR" "$DATA_DIR" "$DATA_DIR/thumbs" "$DATA_DIR/proxy" 2>/dev/null || true
 
-# data-share 共享目录（素材库）由系统创建并授权，这里只做防御性补建
-if [ -n "$SHARE_DIR" ] && [ "$SHARE_DIR" != "/" ]; then
-  mkdir -p "$SHARE_DIR" 2>/dev/null || true
+# ⚠️ 不要再 mkdir 素材目录！
+#    data-share 声明的共享目录由 fnOS 创建并授权，真实位置是
+#      /vol2/@appshare/<appname>/<name>（真机实测）
+#    在这里自行 mkdir 会在【安装目录】下造出一个同名空壳
+#    （${TRIM_APPDEST}/share/kwinkstock/library），而 compose 挂的正是这个空壳，
+#    结果就是扫描一直 scanned:0 failed:0 ——「扫不出任何文件」却看不出原因。
+#    真实路径解析与挂载由 cmd/main 的 resolve_data_share_dir() 负责。
+
+# 记录 data-share 是否就绪，便于排障时一眼看出问题
+paths="${TRIM_DATA_SHARE_PATHS:-}"
+if [ -n "$paths" ]; then
+  first="${paths%%:*}"   # bash 脚本，可以用参数展开
+  if [ -d "$first" ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - data-share OK: $first" >> "${VAR_DIR}/app.log"
+  else
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - WARN data-share missing: $first" >> "${VAR_DIR}/app.log"
+  fi
 fi
 
 # 日志过大时截断，避免占满 var 分区

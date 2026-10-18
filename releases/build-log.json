@@ -71,5 +71,14 @@
     "fpk": "kwinkstock_0.1.18_all_20261018.fpk",
     "commit": "e526662",
     "note": "修复静态资源缓存头导致 304 空响应误报后端离线"
+  },
+  {
+    "ts": "2026-10-18T02:08:47.153Z",
+    "appname": "kwinkstock",
+    "version": "0.1.19",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.19_all_20261018.fpk",
+    "commit": "70a4022",
+    "note": "修复素材挂载指向安装目录空壳导致扫描扫不到任何文件（改用 /vol*/@appshare 真实共享目录）"
   }
 ]
