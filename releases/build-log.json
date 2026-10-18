@@ -78,7 +78,7 @@
     "version": "0.1.19",
     "platform": "all",
     "fpk": "kwinkstock_0.1.19_all_20261018.fpk",
-    "commit": "70a4022",
+    "commit": "227b7c0",
     "note": "修复素材挂载指向安装目录空壳导致扫描扫不到任何文件（改用 /vol*/@appshare 真实共享目录）"
   }
 ]
