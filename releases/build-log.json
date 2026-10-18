@@ -51,7 +51,7 @@
     "version": "0.1.12",
     "platform": "all",
     "fpk": "kwinkstock_0.1.12_all_20261018.fpk",
-    "commit": "62445e8",
+    "commit": "045ac6d",
     "note": "修复 .dockerignore 误排除 dist + compose build context + 镜像版本标签"
   }
 ]
