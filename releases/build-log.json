@@ -69,7 +69,7 @@
     "version": "0.1.18",
     "platform": "all",
     "fpk": "kwinkstock_0.1.18_all_20261018.fpk",
-    "commit": "cd922c1",
+    "commit": "e526662",
     "note": "修复静态资源缓存头导致 304 空响应误报后端离线"
   }
 ]
