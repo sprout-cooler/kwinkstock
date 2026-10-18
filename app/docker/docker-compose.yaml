@@ -61,7 +61,14 @@ services:
       # 对应宿主机的 ${TRIM_APPDEST}/share/kwinkstock/library。
       - ${TRIM_APPDEST}/share/kwinkstock/library:/library   # 可 SMB 直拖素材入库
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      # ⚠️ 不能硬打 TCP 8787：fnOS 网关形态下 SOCKET_PATH 非空，服务只监听 Unix Socket，
+      #    TCP 端口根本没开 → healthcheck 永远失败、容器被标 unhealthy，
+      #    应用中心也会跟着显示异常（实际页面能打开，纯误报）。
+      #
+      # ⚠️ 也别用 pgrep/ps：node:xx-slim 不含 procps，这两个命令不存在。
+      #    改用「socket 文件存在」作为唯一判据 —— socket 是服务真正就绪的信号，
+      #    比端口探测可靠（端口探测对 Unix Socket 根本不适用）。
+      test: ["CMD-SHELL", "test -S /host/app.sock"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -96,7 +96,7 @@ async function importAssets(items) {
   fd.append('items', JSON.stringify(items.map(it => ({
     filename: it.filename, url: it.url, note: '', tagIds: []
   }))))
-  const r = await fetch(BASE + '/collector/import', {
+  const r = await fetch(BASE + 'api/collector/import', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + TOKEN },
     body: fd,

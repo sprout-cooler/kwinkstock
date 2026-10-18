@@ -13,6 +13,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { config } from './config.js';
 import { ApiError, type ErrorCode } from './lib/envelope.js';
 import { registerIdentity } from './lib/identity.js';
+import { injectBaseHref, resolveBaseFor } from './lib/gateway-prefix.js';
 import { registerSystemRoutes } from './modules/system.js';
 import { registerAssetRoutes } from './modules/assets.js';
 import { registerTagRoutes } from './modules/tags.js';
@@ -70,6 +71,28 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   registerIdentity(app);
 
   /* ---- 业务路由 ---- */
+  /* ---- 业务路由 ----
+   *
+   * ⚠️ 网关前缀：fnOS 统一网关【不剥离】gatewayPrefix，后端收到的 url 就是
+   *    /app/kwinkstock/api/xxx。用 `prefix` 把整组路由包进子作用域，Fastify
+   *    会为每个路由生成带前缀的副本 —— 这是官方支持的唯一可靠做法
+   *    （onRequest 改 req.url / raw.url 实测都无效，见下方注释）。
+   *
+   * 同时保留无前缀版本，供直连 TCP（第三方 NAS / 本地开发）使用。
+   */
+  const apiPrefix = config.gatewayPrefix.replace(/\/+$/, '');
+  await app.register(async (scope) => {
+    await registerSystemRoutes(scope as any);
+    await registerAssetRoutes(scope as any);
+    await registerTagRoutes(scope as any);
+    await registerSmartFolderRoutes(scope as any);
+    await registerScanRoutes(scope as any);
+    await registerTaskRoutes(scope as any);
+    await registerUploadRoutes(scope as any);
+    await registerCollectorRoutes(scope as any);
+  }, { prefix: apiPrefix });
+
+  // 直连形态（第三方 NAS / 本地开发）：再注册一份不带前缀的
   await registerSystemRoutes(app);
   await registerAssetRoutes(app);
   await registerTagRoutes(app);
@@ -82,21 +105,65 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   /* ---- 静态资源 + SPA fallback ---- */
   const webRoot = config.webRoot;
   const hasWeb = fs.existsSync(webRoot) && fs.existsSync(path.join(webRoot, 'index.html'));
+
+  /**
+   * 网关前缀：见上方业务路由处的说明。
+   * fnOS 网关【不剥离】前缀，后端收到的 url 就是 /app/kwinkstock/xxx。
+   * 实现方式是 Fastify 官方的 `prefix` 注册选项（onRequest 改 req.url / raw.url
+   * 实测都无效，Fastify 在钩子前就完成了路由查找）。
+   */
+
   if (hasWeb) {
-    await app.register(fastifyStatic, {
+    // ⚠️ base 注入不能用 onSend 钩子做：@fastify/static 走 send-file 时 payload 是
+    //    **Stream**（不是 Buffer/string），且 onSend 阶段 content-type 可能尚未写好，
+    //    两条路都拿不到可改写的正文 —— 实测直连模式下 base 一直注入不进去。
+    //
+    // ⚠️ 首页路由必须【注册在 fastifyStatic 之前】：Fastify 按注册顺序匹配，
+    //    static 的 index 会先吃掉 '/'，显式路由永远轮不到。
+    const sendIndex = (req: any, reply: any) => {
+      const indexPath = path.join(webRoot, 'index.html');
+      if (!fs.existsSync(indexPath)) return reply.callNotFound();
+      // req.url 即原始路径（未剥离），据此判断本次是经网关还是直连
+      const rawPath = String(req.url ?? '/').split('?')[0] ?? '/';
+      const base = resolveBaseFor(rawPath, config.gatewayPrefix);
+      const html = injectBaseHref(fs.readFileSync(indexPath, 'utf8'), base);
+      return reply
+        .header('Content-Type', 'text/html; charset=utf-8')
+        .header('Cache-Control', 'no-cache')
+        .send(html);
+    };
+
+    // 首页：根路径（直连 TCP）
+    app.get('/', sendIndex);
+
+    // 静态资源：同时覆盖【带前缀】（经网关）与【无前缀】（直连 TCP）两种访问。
+    //
+    // ⚠️ @fastify/static 不能在同一实例上 register 两次 —— 第二次会抛
+    //    `FST_ERR_DEC_ALREADY_PRESENT: The decorator 'sendFile' has already been added!`。
+    //    解法：套一层 app.register(async scope => …) 的空作用域，让两次注册各自
+    //    在独立的作用域实例上进行；prefix 由外层作用域传入。
+    const staticHandler = {
       root: webRoot,
-      prefix: '/',
-      index: ['index.html'],
+      index: false as const, // 首页由显式路由负责（要注入 base）
       wildcard: false,
-      // 不缓存 index.html，静态资源长缓存由前端构建产物名保证
-      setHeaders(res, filePath) {
-        if (filePath.endsWith('index.html')) {
-          res.header('Cache-Control', 'no-cache');
-        } else if (/\.[0-9a-f]{8,}\./i.test(path.basename(filePath))) {
+      setHeaders(res: any, filePath: string) {
+        if (/\.[0-9a-f]{8,}\./i.test(path.basename(filePath))) {
           res.header('Cache-Control', 'public, max-age=31536000, immutable');
         }
       },
+    };
+    // 无前缀（直连 TCP）
+    await app.register(async (scope) => {
+      await scope.register(fastifyStatic, { ...staticHandler, prefix: '/' });
     });
+    // 带前缀（经网关）
+    await app.register(async (scope) => {
+      await scope.register(fastifyStatic, { ...staticHandler, prefix: `${apiPrefix}/` });
+    });
+    // 带前缀的首页（/app/kwinkstock 与 /app/kwinkstock/）
+    app.get(apiPrefix, sendIndex);
+    app.get(`${apiPrefix}/`, sendIndex);
+
     app.log.info({ webRoot }, '静态资源已启用');
   } else {
     app.log.warn({ webRoot }, '未找到前端构建产物，仅提供 API');
@@ -105,13 +172,21 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   /* ---- 404 / 错误统一处理 ---- */
   app.setNotFoundHandler((req, reply) => {
     const url = req.url.split('?')[0] ?? '';
-    // SPA history 路由：非 /api 的 GET 回 index.html
-    if (!url.startsWith('/api') && (req.method === 'GET' || req.method === 'HEAD') && hasWeb) {
+    // 剥掉网关前缀再看是否为 API：经网关时 req.url 是 /app/kwinkstock/api/xxx
+    const inner = url.startsWith(apiPrefix + '/')
+      ? url.slice(apiPrefix.length) || '/'
+      : url;
+    // SPA history 路由：非 /api 的 GET 回 index.html（同样带 base 注入）
+    if (!inner.startsWith('/api') && (req.method === 'GET' || req.method === 'HEAD') && hasWeb) {
       const indexPath = path.join(webRoot, 'index.html');
       if (fs.existsSync(indexPath)) {
+        const html = injectBaseHref(
+          fs.readFileSync(indexPath, 'utf8'),
+          resolveBaseFor(url, config.gatewayPrefix),
+        );
         reply.header('Content-Type', 'text/html; charset=utf-8');
         reply.header('Cache-Control', 'no-cache');
-        return reply.send(fs.readFileSync(indexPath));
+        return reply.send(html);
       }
     }
     return reply

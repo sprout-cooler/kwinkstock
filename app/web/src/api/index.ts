@@ -121,8 +121,9 @@ export const collectorApi = {
   tags: () => api.get<{ items: { id: string; name: string; color: string }[] }>('/api/collector/tags'),
   ping: async (token: string) => {
     // 用 Bearer 头手动发一次,不走统一 client(需要自定义头且返回非包络)
+    // ⚠️ 必须用相对路径:经网关访问时 /api/... 会绕过 /app/<appname>/ 前缀打到门户根
     const base = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '')
-    const res = await fetch(`${base}/api/collector/ping`, { headers: { Authorization: `Bearer ${token}` } })
+    const res = await fetch(`${base}api/collector/ping`, { headers: { Authorization: `Bearer ${token}` } })
     if (!res.ok) throw new Error(`连通性测试失败 (HTTP ${res.status})`)
     return res.json()
   },

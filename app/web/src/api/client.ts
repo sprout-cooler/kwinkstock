@@ -1,7 +1,23 @@
 // 统一 API client:fetch 封装 + 解包 {ok,data}/{ok,error} + 错误 toast。
 import { toast } from '@/stores/toast'
 
+/**
+ * API 基址解析。
+ *
+ * ⚠️ 经 fnOS 统一网关访问时页面挂在 /app/<appname>/ 下，页内请求【必须用相对路径】
+ *    `api/xxx` 而不是 `/api/xxx` —— 根相对会绕过网关前缀打到门户根，
+ *    结果是 HTML 404 → 页面白屏（fnOS 金标准 C4）。
+ *    base 由服务端在 index.html 里注入的 <base href> 决定，这里不硬编码。
+ *
+ * 本地 dev（vite dev server，无 base 注入）与直连 TCP 时，
+ * 页面就位于根，<base href> 为 "/"，相对路径同样正确。
+ */
 const BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '')
+
+/** 去掉开头的 /，交给 base 去解析前缀，避免绕过网关 */
+function rel(path: string): string {
+  return path.startsWith('/') ? path.slice(1) : path
+}
 
 export class ApiError extends Error {
   code: string
@@ -37,7 +53,7 @@ async function request<T>(
   path: string,
   opts: { query?: Record<string, unknown>; body?: unknown; raw?: boolean; silent?: boolean; requireEnvelope?: boolean } = {},
 ): Promise<T> {
-  const url = `${BASE}${path}${buildQuery(opts.query)}`
+  const url = `${BASE}${rel(path)}${buildQuery(opts.query)}`
   const init: RequestInit = { method, headers: {} }
   if (opts.body !== undefined) {
     if (opts.body instanceof FormData) {
@@ -108,9 +124,12 @@ export const api = {
   fetchRaw: (path: string, query?: Record<string, unknown>) => request<Response>('GET', path, { query, raw: true }),
 }
 
-/** 资源直链(缩略图 / 播放器 / 原文件),带缓存指纹 */
+/**
+ * 资源直链(缩略图 / 播放器 / 原文件),带缓存指纹。
+ * 同样走相对路径解析(base 决定前缀),否则经网关访问时图片会 404。
+ */
 export function assetUrl(path: string, query?: Record<string, unknown>) {
-  return `${BASE}${path}${buildQuery(query)}`
+  return `${BASE}${rel(path)}${buildQuery(query)}`
 }
 
 export function thumbUrl(id: string, v: 320 | 1280, updatedAt?: string) {

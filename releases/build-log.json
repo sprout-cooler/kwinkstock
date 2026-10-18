@@ -53,5 +53,14 @@
     "fpk": "kwinkstock_0.1.12_all_20261018.fpk",
     "commit": "045ac6d",
     "note": "修复 .dockerignore 误排除 dist + compose build context + 镜像版本标签"
+  },
+  {
+    "ts": "2026-10-18T01:11:33.997Z",
+    "appname": "kwinkstock",
+    "version": "0.1.13",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.13_all_20261018.fpk",
+    "commit": "8850239",
+    "note": "修复网关前缀处理导致页面白屏 + healthcheck 误报 unhealthy"
   }
 ]

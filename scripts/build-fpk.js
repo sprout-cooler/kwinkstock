@@ -42,7 +42,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { execFileSync } = require("child_process");
+const { execFileSync, spawn, spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..");
 // 本项目包目录 = 仓库根（manifest / config / cmd / app / wizard 同级）
@@ -381,6 +381,75 @@ function createAnnotatedTag(tag, fpkName) {
   } catch (e) {
     console.error(`⚠️  打 tag 失败（不影响已产出的 fpk，请手动 git tag -a ${tag}）: ${String(e.message).split("\n")[0]}`);
     return false;
+  }
+}
+
+/**
+ * 网关前缀双形态冒烟（本地起一次后端实测）。
+ *
+ * 背景：fnOS 统一网关【不剥离】gatewayPrefix，后端收到的 url 是 /app/<app>/xxx；
+ * 前端若用根相对路径（/api/xxx、/assets/x.js）就会绕过前缀全部 404 → 页面白屏。
+ * 这个 bug 早就能在本地用一条 curl 抓到，却拖到用户真机才暴露。
+ *
+ * 这里在打包期起一次 TCP 后端，用经网关 / 直连两种形态各验一遍：
+ * 首页可访问、<base href> 注入正确、API 可用、静态资源可取、SPA 深层路由可取。
+ */
+function runGatewaySmoke(dir) {
+  const serverDir = path.join(dir, "app/server");
+  const entry = path.join(serverDir, "dist/index.js");
+  if (!fs.existsSync(entry)) {
+    console.log("ℹ️  后端 dist 尚未构建，跳过网关冒烟（先跑 npm run build）");
+    return;
+  }
+  const smoke = path.join(serverDir, "scripts/smoke-gateway.sh");
+  if (!fs.existsSync(smoke)) return;
+
+  const PORT = 8791;
+  const tmpData = path.join(dir, ".smoke-data");
+  let child;
+  try {
+    child = spawn(process.execPath, [entry], {
+      cwd: serverDir,
+      env: {
+        ...process.env,
+        PORT: String(PORT),
+        SOCKET_PATH: "",
+        DATA_DIR: tmpData,
+        LIBRARY_ROOT: path.join(dir, "app/server/samples"),
+        NODE_ENV: "production",
+      },
+      stdio: "ignore",
+    });
+
+    // 等待端口就绪
+    const deadline = Date.now() + 20000;
+    let ready = false;
+    while (Date.now() < deadline) {
+      const probe = spawnSync("curl", ["-s", "-o", "/dev/null", "-w", "%{http_code}",
+        `http://127.0.0.1:${PORT}/api/health`], { encoding: "utf8" });
+      if (String(probe.stdout || "").trim() === "200") { ready = true; break; }
+      // 同步等待 300ms：Atomics.wait 不依赖异步、不占事件循环，比 spawnSync 起 node 快得多
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+    if (!ready) {
+      console.error("❌ 后端在 20s 内未就绪，无法执行网关冒烟");
+      process.exit(1);
+    }
+
+    const res = spawnSync("bash", [smoke], {
+      encoding: "utf8",
+      env: { ...process.env, PORT: String(PORT) },
+    });
+    const out = `${res.stdout || ""}${res.stderr || ""}`;
+    process.stdout.write(out);
+    if (res.status !== 0) {
+      console.error("❌ 网关前缀冒烟失败（经网关或直连形态有路径不通）——这会导致「装上了但页面白屏」");
+      process.exit(1);
+    }
+    console.log("🔍 网关前缀冒烟通过（经网关 / 直连双形态）");
+  } finally {
+    if (child) { try { child.kill(); } catch { /* 已退出 */ } }
+    try { fs.rmSync(tmpData, { recursive: true, force: true }); } catch { /* 忽略 */ }
   }
 }
 
@@ -731,6 +800,10 @@ function build(packDir, opts) {
   checkComposeInterpolation(dir);
   // 2.6) Dockerfile 构建输入门禁：同样要在 slim 之前（它检查的是会被 slim 移走的 dist）
   checkDockerInputs(dir);
+  // 2.7) 网关前缀冒烟：起一次后端，用两种访问形态各打一遍首页/API/静态资源。
+  //      「装上了但页面白屏」这类问题的根因（网关不剥离前缀、前端请求用了根相对）
+  //      完全可以本地复现，不该留到用户装完才发现。
+  runGatewaySmoke(dir);
 
   const staged = stageFnpack(fnpackInTools);
   const moved = slim(dir);
