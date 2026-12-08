@@ -1,0 +1,44 @@
+# kwinkstock 独立部署 · Docker Hub 官方预构建镜像
+#
+#   docker compose -f deploy/docker-compose.hub.yaml up -d
+#   docker compose -f deploy/docker-compose.hub.yaml ps
+#
+# 访问：http://<宿主IP>:8787
+# 本形态不设 SOCKET_PATH，服务端监听 TCP；GATEWAY_PREFIX 保持镜像默认值也不会影响根路径访问，
+# 因为服务端只在请求 URL 真正带该前缀时才注入带前缀的 base（见 app/server/src/lib/gateway-prefix.ts）。
+#
+# 目录：
+#   ./data    → 容器 /data（数据库、缩略图、转码代理、日志）
+#   ./library → 容器 /library（素材实体，可直接放文件后扫描入库）
+# 升级：把 image 的 0.1.21 改成新版本（或保持 latest 后 docker compose pull），再 up -d；
+#       两个挂载目录保持不变，数据不会丢。
+# 本文件不读取 .env，也不依赖源码，可直接复制到第三方 NAS 使用。
+
+name: kwinkstock
+
+services:
+  api:
+    image: kwink/kwinkstock:latest
+    container_name: kwinkstock
+    restart: unless-stopped
+
+    ports:
+      - "8787:8787"
+
+    environment:
+      - DATA_DIR=/data
+      - LIBRARY_ROOT=/library
+      - PORT=8787
+      - APP_VERSION=${APP_VERSION:-0.1.21}
+      - TZ=Asia/Shanghai
+
+    volumes:
+      - ./data:/data
+      - ./library:/library
+
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
