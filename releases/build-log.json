@@ -80,5 +80,23 @@
     "fpk": "kwinkstock_0.1.19_all_20261018.fpk",
     "commit": "227b7c0",
     "note": "修复素材挂载指向安装目录空壳导致扫描扫不到任何文件（改用 /vol*/@appshare 真实共享目录）"
+  },
+  {
+    "ts": "2026-12-03T12:35:55.429Z",
+    "appname": "kwinkstock",
+    "version": "0.1.20",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.20_all_20261203.fpk",
+    "commit": "5132fcc",
+    "note": "signed release"
+  },
+  {
+    "ts": "2026-12-07T08:38:46.989Z",
+    "appname": "kwinkstock",
+    "version": "0.1.21",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.21_all_20261207.fpk",
+    "commit": "5132fcc",
+    "note": "新增仓库入口按钮：点击跳转 Gitee 主仓库，被拦截时弹窗供复制"
   }
 ]
