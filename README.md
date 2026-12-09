@@ -110,6 +110,20 @@ node plugins/collector/build.mjs --bump patch       # 递增插件版本后构�
 appcenter-cli install-fpk releases/kwinkstock_<version>_all_<date>.fpk
 ```
 
+
+## 更新说明
+
+| 版本 | 日期 | 变更要点 |
+|---|---|---|
+| 0.1.21 | 2026-12-07 | 新增仓库入口按钮：点击跳转 Gitee 主仓库，被拦截时弹窗供复制 |
+| 0.1.20 | 2026-12-03 | 接入签名发版流程 |
+| 0.1.19 | 2026-10-18 | 修复素材挂载指向安装目录空壳导致扫描扫不到任何文件（改用 `/vol*/@appshare` 真实共享目录） |
+| 0.1.18 | 2026-10-18 | 修复静态资源缓存头导致 304 空响应被误报为后端离线 |
+| 0.1.13 | 2026-10-18 | 修复网关前缀处理导致页面白屏 + healthcheck 误报 unhealthy |
+| 0.1.12 | 2026-10-18 | 修复 `.dockerignore` 误排除 `dist` + compose build context + 镜像版本标签 |
+
+> 完整发版清单见 `releases/build-log.json`；`manifest` 的 `changelog` 字段与本表保持一致。
+
 ## 关于与仓库地址
 
 | 项目 | 用途 | 地址 |
