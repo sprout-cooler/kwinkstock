@@ -17,6 +17,8 @@ app/web/.vite/
 #    盘上不覆盖、git 里也留档——随 origin + mirror 双远端同步
 !releases/
 !releases/**/*.fpk
+!releases/**/*.zip
+!releases/**/*.tar
 !releases/build-log.json
 
 # 含账号/密码/Token 的向导值文件，绝对禁止提交

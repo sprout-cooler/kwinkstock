@@ -98,5 +98,31 @@
     "fpk": "kwinkstock_0.1.21_all_20261207.fpk",
     "commit": "5132fcc",
     "note": "新增仓库入口按钮：点击跳转 Gitee 主仓库，被拦截时弹窗供复制"
+  },
+  {
+    "ts": "2026-10-17T21:07:00.000Z",
+    "kind": "extension",
+    "appname": "kwinkstock-collector",
+    "version": "1.0.0",
+    "platform": "browser",
+    "zips": [
+      "kwinkstock-collector_1.0.0_chrome_20261017.zip",
+      "kwinkstock-collector_1.0.0_firefox_20261017.zip"
+    ],
+    "commit": "7d7eed5",
+    "note": "collector extension build（补归档：此前只落在 plugins/collector/dist/，从未留档）"
+  },
+  {
+    "ts": "2026-12-09T02:57:09.386Z",
+    "kind": "extension",
+    "appname": "kwinkstock-collector",
+    "version": "1.0.0",
+    "platform": "browser",
+    "zips": [
+      "kwinkstock-collector_1.0.0_chrome_20261209.zip",
+      "kwinkstock-collector_1.0.0_firefox_20261209.zip"
+    ],
+    "commit": "7d7eed5",
+    "note": "collector extension build"
   }
 ]

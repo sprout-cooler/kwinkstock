@@ -7,10 +7,17 @@
  *   node plugins/collector/build.mjs chrome     # 只构建 Chrome/Edge 版
  *   node plugins/collector/build.mjs --bump patch  # 构建前递增插件版本号
  *
- * 产物：plugins/collector/dist/chrome/ 与 dist/firefox/（解压即用目录）
- *       plugins/collector/dist/kwinkstock-collector_<version>_<target>.zip（分发/商店用）
+ * 产物：
+ *   plugins/collector/dist/chrome/ 与 dist/firefox/  —— 解压即用目录（源码编译产物，留在原地）
+ *   releases/kwinkstock-collector_<version>_<target>_<YYYYMMDD>.zip —— 分发/商店用（最终包）
  * 安装：Chrome/Edge → chrome://extensions 开发者模式「加载已解压的扩展程序」
  *       Firefox  → about:debugging#/runtime/this-firefox「临时载入附加组件」
+ *
+ * ⚠️ 最终打包产物唯一落点（铁律 0-E）：
+ *    插件 zip 是「能直接发给用户 / 上传商店」的成品包，不是编译中间物 ——
+ *    必须归档到项目根的 releases/，并进 Git 留档。dist/ 里只留解包目录形态。
+ *    （旧版把 zip 留在 plugins/collector/dist/，而该目录被 .gitignore 的 *.zip 排除，
+ *      等于这个插件包从未被留档过 —— 任何人 clone 仓库都拿不到它。）
  *
  * ⚠️ 插件版本号【独立于 fpk 应用版本】：
  *    浏览器商店对扩展有独立的递增与兼容要求，NAS 应用发版不应该带动插件版本变化。
@@ -19,8 +26,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, "src");
@@ -31,12 +40,18 @@ const CODE_DIR = fs.existsSync(SRC) && fs.readdirSync(SRC).length ? SRC : HERE;
 // dist 输出在 collector/ 下（与插件源码同级）
 const OUT_ROOT = HERE;
 const DIST = path.join(HERE, "dist");
+// 项目根（collector/ 的上一级）：releases/ 落点
+const PROJECT_ROOT = path.resolve(HERE, "..", "..");
+const RELEASES = path.join(PROJECT_ROOT, "releases");
 
 const APPNAME = "kwinkstock-collector";
 const TARGETS = {
   chrome: { manifest: "manifest.chrome.json", out: "dist/chrome", label: "Chrome / Edge" },
   firefox: { manifest: "manifest.firefox.json", out: "dist/firefox", label: "Firefox" },
 };
+
+// 本次构建产出的插件 zip（用于写 build-log.json）
+const built = [];
 
 // argv：`--bump <level>` 要连同它的值一起跳过，否则 level 会被误当成目标名
 const argv = process.argv.slice(2);
@@ -182,6 +197,106 @@ function makeZip(srcDir, outFile) {
   return fs.statSync(outFile).size;
 }
 
+/** 当天日期戳 YYYYMMDD（用于版本化归档命名） */
+function dateStamp() {
+  return new Date().toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+/**
+ * 载荷内容哈希：只覆盖 zip 里真正会随代码变化的内容（文件相对路径 + 文件字节），
+ * 不含 zip 头里的时间戳。同一份源码构建两次哈希相同；改一行代码，哈希必变。
+ * 用途：同一天重复构建时判重，避免 releases/ 里堆出内容相同的 _1 / _2 重复包。
+ */
+function payloadHash(dir) {
+  const h = createHash("sha256");
+  const files = [];
+  const walk = (d, base = d) => {
+    for (const name of fs.readdirSync(d)) {
+      const full = path.join(d, name);
+      if (fs.statSync(full).isDirectory()) walk(full, base);
+      else files.push({ rel: path.relative(base, full).split(path.sep).join("/"), full });
+    }
+  };
+  walk(dir);
+  for (const f of files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))) {
+    h.update(f.rel);
+    h.update("\0");
+    h.update(fs.readFileSync(f.full));
+    h.update("\0");
+  }
+  return h.digest("hex");
+}
+
+/**
+ * 版本化归档名：<appname>_<version>_<target>_<YYYYMMDD>.zip
+ * 同日同版本重名时追加 _n，绝不覆盖历史包。
+ */
+function archiveName(version, target) {
+  const base = `${APPNAME}_${version}_${target}_${dateStamp()}`;
+  let name = `${base}.zip`;
+  let n = 1;
+  while (fs.existsSync(path.join(RELEASES, name))) {
+    name = `${base}_${n++}.zip`;
+  }
+  return name;
+}
+
+/**
+ * 把本次构建的插件 zip 记进 releases/build-log.json。
+ * 与 fpk 记录同处一个数组，用 kind 区分（fpk 记录没有 kind 字段）。
+ */
+function appendBuildLog(entries, version) {
+  const logPath = path.join(RELEASES, "build-log.json");
+  let list = [];
+  if (fs.existsSync(logPath)) {
+    try {
+      list = JSON.parse(fs.readFileSync(logPath, "utf8"));
+      if (!Array.isArray(list)) list = [];
+    } catch {
+      list = [];
+    }
+  }
+  let commit = null;
+  try {
+    commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: PROJECT_ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim() || null;
+  } catch {
+    commit = null;
+  }
+  // 复用既有归档（幂等命中）不重复记一条，避免台账堆重复条目
+  const fresh = entries.filter((e) => !e.reused);
+  if (!fresh.length) return null;
+  list.push({
+    ts: new Date().toISOString(),
+    kind: "extension",
+    appname: APPNAME,
+    version,
+    platform: "browser",
+    zips: fresh.map((p) => path.basename(p)),
+    commit,
+    note: "collector extension build",
+  });
+  fs.writeFileSync(logPath, JSON.stringify(list, null, 2) + "\n", "utf8");
+  return logPath;
+}
+
+/**
+ * 清理 dist/ 下的历史 zip —— 最终包只准落 releases/（铁律 0-E）。
+ * dist/ 只保留解包目录形态（本地「加载已解压」调试用）。
+ */
+function cleanupDistZips() {
+  if (!fs.existsSync(DIST)) return;
+  for (const f of fs.readdirSync(DIST)) {
+    if (f.toLowerCase().endsWith(".zip")) {
+      fs.rmSync(path.join(DIST, f), { force: true });
+      console.log(`🧹 已清理 dist/ 下的最终包（已归档到 releases/）: ${f}`);
+    }
+  }
+}
+
 function build(target) {
   const t = TARGETS[target];
   const outDir = path.join(OUT_ROOT, t.out);
@@ -210,13 +325,69 @@ function build(target) {
   }
 
   // 4) zip 分发包（zip 根必须是内容，不能多包一层目录名，否则商店拒收）
-  const zipName = `${APPNAME}_${mf.version}_${target}.zip`;
-  const zipPath = path.join(DIST, zipName);
+  //    落点纪律：最终包只准落 releases/（铁律 0-E），dist/ 只留解包目录形态
+  fs.mkdirSync(RELEASES, { recursive: true });
+
+  // 同日同版本判重：载荷内容一致就复用既有归档，不堆内容相同的重复包
+  const hash = payloadHash(outDir);
+  const prefix = `${APPNAME}_${mf.version}_${target}_${dateStamp()}`;
+  const existing = fs.readdirSync(RELEASES).filter((f) => f.startsWith(prefix) && f.endsWith(".zip"));
+  let reused = null;
+  for (const f of existing) {
+    const p = path.join(RELEASES, f);
+    if (payloadHashOfZip(p) === hash) { reused = p; break; }
+  }
+  if (reused) {
+    built.push({ path: reused, version: mf.version, reused: true });
+    console.log(`✅ ${t.label}`);
+    console.log(`   目录: ${path.relative(process.cwd(), outDir)}  (v${mf.version}, ${copied.length} 个代码文件)`);
+    console.log(`   zip : ${path.basename(reused)}  （内容与既有归档一致，复用，不重复产包）`);
+    return;
+  }
+
+  const zipPath = path.join(RELEASES, archiveName(mf.version, target));
   const size = makeZip(outDir, zipPath);
+  built.push({ path: zipPath, version: mf.version });
 
   console.log(`✅ ${t.label}`);
   console.log(`   目录: ${path.relative(process.cwd(), outDir)}  (v${mf.version}, ${copied.length} 个代码文件)`);
   console.log(`   zip : ${path.relative(process.cwd(), zipPath)}  (${(size / 1024).toFixed(1)} KB)`);
+}
+
+/**
+ * 读取已有 zip 的载荷哈希（需解压出字节），与 payloadHash 用同一套口径。
+ */
+function payloadHashOfZip(zipFile) {
+  const buf = fs.readFileSync(zipFile);
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) return null;
+  const total = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const entries = [];
+  for (let i = 0; i < total; i++) {
+    const method = buf.readUInt16LE(p + 10);
+    const csize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt32LE(p + 32);
+    const localOff = buf.readUInt32LE(p + 42);
+    const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
+    const lNameLen = buf.readUInt16LE(localOff + 26);
+    const lExtraLen = buf.readUInt16LE(localOff + 28);
+    const start = localOff + 30 + lNameLen + lExtraLen;
+    const raw = buf.subarray(start, start + csize);
+    const data = method === 0 ? raw : inflateRawSync(raw);
+    entries.push({ name, data });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  const h = createHash("sha256");
+  for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    h.update(e.name);
+    h.update("\0");
+    h.update(e.data);
+    h.update("\0");
+  }
+  return h.digest("hex");
 }
 
 if (bump && !["patch", "minor", "major"].includes(bump)) {
@@ -234,10 +405,20 @@ for (const target of targets) {
   build(target);
 }
 
+// 落点纪律收尾：dist/ 不留最终包；build-log.json 记录本次归档
+cleanupDistZips();
+if (built.length) {
+  const versions = [...new Set(built.map((b) => b.version))].join(",");
+  const logPath = appendBuildLog(built, versions);
+  if (logPath) console.log(`\n📋 已写入 ${path.relative(process.cwd(), logPath)}`);
+  console.log("   插件 zip 已归档到 releases/ —— 须提交 Git 留档:");
+  console.log("   git add releases/ && git commit -m \"collector v" + versions + ": ...\"");
+}
+
 console.log("\n安装说明：");
 console.log("  本地调试：Chrome/Edge → chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → 选 dist/chrome");
 console.log("            Firefox  → about:debugging#/runtime/this-firefox → 临时载入附加组件 → 选 dist/firefox/manifest.json");
-console.log("  分发/商店：上传 dist/ 下对应 .zip");
+console.log("  分发/商店：上传 releases/ 下对应 .zip（最终包唯一落点）");
 console.log("\n⚠️ Firefox 的 background.scripts 与 Chrome 的 service_worker 是 MV3 实测差异；");
 console.log("   若 Firefox 侧后台不触发，需临时改用 MV2 或检查 gecko.min 版本（本项目标 115+）。");
 console.log("\n版本号提示：插件版本独立于 fpk 应用版本，改了插件代码用 `--bump` 递增：");

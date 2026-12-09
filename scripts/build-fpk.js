@@ -305,19 +305,53 @@ function archiveToReleases(packDir, fpkPath) {
   }
   fs.copyFileSync(fpkPath, dst);
 
-  // fnpack build 会在【包目录根】留下未版本化的原始产物（{appname}.fpk）。
-  // check_fpk_package.py 把它判为 ERROR（「产物只能留在 releases/」），
-  // 而且它不进 git、也不带版本号，属于该清掉的中间文件——归档副本已就位，
-  // 这里直接移走而不是删除，保证不丢数据。
-  if (path.resolve(fpkPath) !== path.resolve(dst)) {
-    try {
-      fs.rmSync(fpkPath, { force: true });
-      console.log("🧹 已清理包目录下的未版本化中间产物: " + path.basename(fpkPath));
-    } catch { /* 清理失败不阻断构建，下次手工处理即可 */ }
+  // 移动优先（同一文件系统零拷贝）；跨设备时复制后删源，保证原处不留残骸。
+  try {
+    fs.renameSync(fpkPath, dst);
+  } catch {
+    fs.copyFileSync(fpkPath, dst);
+    fs.rmSync(fpkPath, { force: true });
   }
 
-  console.log(`📦 已归档（不覆盖）: ${dst}`);
+  // 清掉 fnpack 在工作目录留下的中间物：未版本化的 {appname}.fpk、app.tgz，
+  // 以及包目录里的 appdir/、output/。这些不是最终包（最终包只有 releases/ 里那份），
+  // 留着会让人误判「根目录那个才是最新」，形成两份真相源。
+  cleanupBuildResidue(packDir, path.resolve(ROOT, PACK_DIR));
+
+  console.log(`📦 已归档到 releases/（移动，不留残骸）: ${dst}`);
   return dst;
+}
+
+/**
+ * 清理构建残留：包目录 / 项目根里的未版本化 fpk、app.tgz、appdir/、output/、*.unpacked/。
+ */
+function cleanupBuildResidue(packDir, projectRoot) {
+  const residueDirs = ["appdir", "output"];
+  const removed = [];
+
+  for (const base of [packDir, projectRoot]) {
+    if (!fs.existsSync(base)) continue;
+    let entries = [];
+    try { entries = fs.readdirSync(base, { withFileTypes: true }); } catch { continue; }
+
+    for (const e of entries) {
+      const p = path.join(base, e.name);
+      if (e.isDirectory()) {
+        if (residueDirs.includes(e.name) || e.name.endsWith(".unpacked")) {
+          fs.rmSync(p, { recursive: true, force: true });
+          removed.push(p);
+        }
+      } else if (e.isFile() && (e.name.endsWith(".fpk") || e.name.endsWith(".tgz"))) {
+        fs.rmSync(p, { force: true });
+        removed.push(p);
+      }
+    }
+  }
+
+  if (removed.length) {
+    console.log(`🧹 已清理构建中间产物（最终包只应留在 releases/）:`);
+    for (const p of removed) console.log(`   - ${p}`);
+  }
 }
 
 /**

@@ -87,14 +87,17 @@ node plugins/collector/build.mjs chrome             # 只构建 Chrome/Edge
 node plugins/collector/build.mjs --bump patch       # 递增插件版本后构建
 ```
 
-产物在 `plugins/collector/dist/`：
+产物落点（**最终包只落 `releases/`**，其余目录不留最终包）：
 
-| 产物 | 用途 |
-|---|---|
-| `chrome/` | Chrome / Edge 本地加载调试 |
-| `firefox/` | Firefox 本地加载调试 |
-| `kwinkstock-collector_<版本>_chrome.zip` | 分发 / 浏览器商店上传 |
-| `kwinkstock-collector_<版本>_firefox.zip` | 分发 / AMO 上传 |
+| 产物 | 落点 | 用途 |
+|---|---|---|
+| `chrome/` | `plugins/collector/dist/chrome/` | Chrome / Edge 本地加载调试（解包目录形态） |
+| `firefox/` | `plugins/collector/dist/firefox/` | Firefox 本地加载调试（解包目录形态） |
+| `kwinkstock-collector_<版本>_chrome_<日期>.zip` | `releases/` | 分发 / 浏览器商店上传 |
+| `kwinkstock-collector_<版本>_firefox_<日期>.zip` | `releases/` | 分发 / AMO 上传 |
+
+> 插件 zip 是最终交付包，必须归档到 `releases/` 并随发版 commit 进 Git ——
+> 早前只落在 `plugins/collector/dist/`，而该目录被 `*.zip` 排除，**等于从未留档**。
 
 - 本地加载：Chrome/Edge → `chrome://extensions` → 开发者模式 → 加载已解压的扩展程序 → 选 `dist/chrome`
 - Firefox → `about:debugging` → 临时载入附加组件 → 选 `dist/firefox/manifest.json`
@@ -115,6 +118,7 @@ appcenter-cli install-fpk releases/kwinkstock_<version>_all_<date>.fpk
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---|
+| 未发布 | 2026-12-09 | 产物落点统一：最终打包产物（fpk / 插件分发 zip / 镜像归档）只落 `releases/`，其余目录不留最终包；构建脚本改为「移动归档 + 清理原处残骸」，落点校验覆盖 zip/tar |
 | 0.1.21 | 2026-12-07 | 新增仓库入口按钮：点击跳转 Gitee 主仓库，被拦截时弹窗供复制 |
 | 0.1.20 | 2026-12-03 | 接入签名发版流程 |
 | 0.1.19 | 2026-10-18 | 修复素材挂载指向安装目录空壳导致扫描扫不到任何文件（改用 `/vol*/@appshare` 真实共享目录） |
