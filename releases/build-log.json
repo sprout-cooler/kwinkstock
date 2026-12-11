@@ -124,5 +124,14 @@
     ],
     "commit": "7d7eed5",
     "note": "collector extension build"
+  },
+  {
+    "ts": "2026-12-11T21:37:25.112Z",
+    "appname": "kwinkstock",
+    "version": "0.1.22",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.22_all_20261211.fpk",
+    "commit": "b1f14f6",
+    "note": ""
   }
 ]

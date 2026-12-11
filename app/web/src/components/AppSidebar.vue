@@ -104,6 +104,9 @@ function openTasks() {
     <div class="brand">
       <span class="logo">◆</span>
       <span v-if="!collapsed" class="name">KwinkStock</span>
+      <!-- 版本徽章挂载点：内容与样式由 fn-app-chrome.js 注入；
+           折叠态必须一起隐藏，否则会顶掉侧栏布局 -->
+      <span v-if="!collapsed" class="fn-ver-badge" data-fn-version></span>
       <button v-if="!collapsed" class="btn ghost sm collapse" title="折叠侧栏" @click="ui.sidebarCollapsed = true">⟨</button>
       <button v-else class="btn ghost sm expand" title="展开侧栏" @click="ui.sidebarCollapsed = false">⟩</button>
     </div>

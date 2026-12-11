@@ -15,6 +15,7 @@ import {
   type StatusMeta,
 } from '../lib/settings-store.js';
 import { queueStats } from '../lib/thumb-queue.js';
+import { checkUpdate } from '../lib/update-check.js';
 
 const startedAt = Date.now();
 
@@ -57,6 +58,13 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
     libraryRoot: config.libraryRoot,
     libraryReady: libraryReady(),
   }));
+
+  /**
+   * 检查更新：服务端代理 Gitee releases/latest。
+   * 前端 CSP 是 connect-src 'self'，不能直连外部，必须由服务端代取；
+   * 取不到更新源时仍返回扁平 ok:false 对象（HTTP 200），前端降级为「请到应用中心更新」。
+   */
+  app.get('/api/update-check', async () => checkUpdate());
 
   app.get('/api/settings', async () => ok(loadSettings()));
 

@@ -51,6 +51,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | `{ version, uptimeSec, db: "ok", fts5: true|false, ffmpeg: true|false, libraryRoot, libraryReady }` |
+| GET | `/api/update-check` | 检查更新（服务端代理 Gitee `releases/latest`，前端不直连外网）。成功 `{ ok:true, current, latest, hasUpdate, releaseUrl, notes, publishedAt }`；取不到更新源仍返回 **HTTP 200** + `{ ok:false, current, reason: "network"|"no-release"|"config"|"empty", message, releaseUrl }`，前端据此降级为「请到应用中心更新」 |
 | GET | `/api/settings` | `{ statuses: string[], statusesMeta: {key,label,color}[], scanIntervalMin, transcode: {enabled,maxHeight,crf}, proxyMaxGb, thumbQuality }` |
 | PATCH | `/api/settings` | 局部更新上面字段,返回同 GET |
 
