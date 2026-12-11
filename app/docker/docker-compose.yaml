@@ -44,7 +44,7 @@ services:
     #    每版都是新标签 → 不会误命中上一版缓存。
     #    （APP_VERSION 由 compose 自身从 manifest 注入不了，这里用构建脚本回填的
     #      具体版本；拿不到时回落 latest，靠 --no-cache 之外的层失效兜底）
-    image: kwinkstock:0.1.22
+    image: kwinkstock:0.1.23
     container_name: kwinkstock-api
     restart: unless-stopped
     environment:

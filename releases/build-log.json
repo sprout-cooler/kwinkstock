@@ -133,5 +133,14 @@
     "fpk": "kwinkstock_0.1.22_all_20261211.fpk",
     "commit": "b1f14f6",
     "note": ""
+  },
+  {
+    "ts": "2026-12-11T22:01:38.994Z",
+    "appname": "kwinkstock",
+    "version": "0.1.23",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.23_all_20261211.fpk",
+    "commit": "29bef04",
+    "note": ""
   }
 ]
