@@ -16,7 +16,7 @@ import type { UpdateCheckFail } from '../src/lib/update-check.js';
 // config.js 在导入期就会解析 DATA_DIR 并 mkdir，先指向临时目录，
 // 免得跑测试时在宿主机上造出 /data 之类的目录。
 process.env.DATA_DIR = path.join(os.tmpdir(), `kwinkstock-update-check-${process.pid}`);
-const { checkUpdate } = await import('../src/lib/update-check.js');
+const { checkUpdate, compareVersion } = await import('../src/lib/update-check.js');
 
 type Listener = (...args: unknown[]) => void;
 
@@ -63,7 +63,11 @@ function makeRes(statusCode: number, body: string) {
 type Scenario =
   | { kind: 'response'; statusCode: number; body?: string }
   | { kind: 'timeout' }
-  | { kind: 'error'; error: Error };
+  | { kind: 'error'; error: Error }
+  /** 响应头已到、响应体中途被上游复位（只有 res 会 emit 'error'） */
+  | { kind: 'res-error' }
+  /** 响应体超过生产代码上限 */
+  | { kind: 'too-large' };
 
 let stubbed: { mock: { restore(): void } } | null = null;
 
@@ -83,6 +87,15 @@ function stubNetwork(scenario: Scenario): void {
     } else if (scenario.kind === 'timeout') {
       // 生产代码在 'timeout' 里调 req.destroy(err)，由假的 destroy 转成 'error'
       setImmediate(() => req.emit('timeout'));
+    } else if (scenario.kind === 'res-error') {
+      // 真实 Node 在响应体中途被复位时只把 'error' 发给 res（req 不会再报）
+      const res = makeRes(200, '');
+      onResponse?.(res);
+      setImmediate(() => res.emit('error', new Error('aborted')));
+    } else if (scenario.kind === 'too-large') {
+      const res = makeRes(200, '');
+      onResponse?.(res);
+      setImmediate(() => res.emit('data', Buffer.alloc(600 * 1024)));
     } else {
       setImmediate(() => req.emit('error', scenario.error));
     }
@@ -155,5 +168,54 @@ describe('checkUpdate 的降级契约（失败一律返回 ok:false，不抛异�
     assert.strictEqual(result.ok, true);
     if (!result.ok) return;
     assert.strictEqual(result.hasUpdate, false);
+  });
+});
+
+/** 兜底：固定 ms 内必须 settle，用来把「Promise 永挂」暴露成失败而不是把测试跑挂 */
+function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(`Promise 在 ${ms}ms 内没有 settle（疑似悬挂）`)), ms),
+    ),
+  ]);
+}
+
+describe('响应体异常：中途断连 / 超上限都必须快速降级，不能悬挂', () => {
+  test("响应体中途被上游复位（res 'error'）→ ok:false / network，且立即 settle", async () => {
+    stubNetwork({ kind: 'res-error' });
+    const result = await settleWithin(checkUpdate(), 1000);
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual((result as UpdateCheckFail).reason, 'network');
+  });
+
+  test('响应体超过上限 → ok:false / network（不做无上限缓冲）', async () => {
+    stubNetwork({ kind: 'too-large' });
+    const result = await settleWithin(checkUpdate(), 1000);
+    assert.strictEqual(result.ok, false);
+    assert.match((result as UpdateCheckFail).message, /响应过大/);
+  });
+
+  test('非 JSON（上游回 HTML 错误页）→ ok:false / network', async () => {
+    stubNetwork({ kind: 'response', statusCode: 200, body: '<html>502 Bad Gateway</html>' });
+    const result = await checkUpdate();
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual((result as UpdateCheckFail).reason, 'network');
+  });
+});
+
+describe('compareVersion 边界（按数字段比较，不是字符串比较）', () => {
+  test('1.0.10 > 1.0.9', () => {
+    assert.strictEqual(compareVersion('1.0.10', '1.0.9'), 1);
+    assert.strictEqual(compareVersion('1.0.9', '1.0.10'), -1);
+  });
+
+  test('段数不同按缺省 0 补齐：0.2 == 0.2.0', () => {
+    assert.strictEqual(compareVersion('0.2', '0.2.0'), 0);
+  });
+
+  test('v 前缀与空白不影响结果', () => {
+    assert.strictEqual(compareVersion(' v1.2.3 ', '1.2.3'), 0);
+    assert.strictEqual(compareVersion('V2.0.0', '1.9.9'), 1);
   });
 });

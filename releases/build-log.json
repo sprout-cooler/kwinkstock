@@ -151,5 +151,14 @@
     "fpk": "kwinkstock_0.1.24_all_20261213.fpk",
     "commit": "d0f99de",
     "note": ""
+  },
+  {
+    "ts": "2026-12-18T08:36:56.580Z",
+    "appname": "kwinkstock",
+    "version": "0.1.25",
+    "platform": "all",
+    "fpk": "kwinkstock_0.1.25_all_20261218.fpk",
+    "commit": "75cdcb7",
+    "note": ""
   }
 ]
