@@ -375,6 +375,26 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
 
 ---
 
+## 🔺 0-K. Docker Hub 镜像同步（本项目落地）
+
+> 完整规则见上级 `FN/AGENTS.md` 铁律 0-K（0-J 亦见上级），本节只列本项目事实，不抄全文。
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `kwink/kwinkstock`（独立部署 compose 用 `kwink/kwinkstock:latest`） |
+| 架构 | `linux/amd64` + `linux/arm64`（2026-12-20 起双架构发布；`scripts/publish-image.sh` 仍只 `docker build` 单架构，属于待改造项） |
+| 版本来源 | `manifest` 的 `version`（镜像 tag 与 fpk 强绑定） |
+| 发布入口 | `bash scripts/publish-image.sh`（同时推 `:<版本>` 与 `:latest`，推后 `docker pull` 回读 RepoDigest 比对） |
+| 校验 | 脚本已内置回读；手工核对用 `docker manifest inspect kwink/kwinkstock:<版本>` |
+
+- **2026-12-20 已补推 0.1.25 双架构**：`0.1.25` 与 `latest` 同一 index digest
+  `sha256:9dd8c93e…`，平台 `linux/amd64` + `linux/arm64`（匿名回读核对）。
+  分架构 tag `0.1.25-amd64` / `0.1.25-arm64` 保留作为来源凭证。
+- ⚠️ **脚本重跑会把 latest 降级**：`scripts/publish-image.sh` 仍是 `docker build` 单架构，
+  下次发版前必须先按上级 0-K 的「分架构构建 + CLI 推送 + imagetools create」流程改造。
+
+---
+
 ## 1. 本项目专项规则
 
 （按项目实际情况填写。通用规则见上级 `AGENTS.md`。）

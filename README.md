@@ -7,6 +7,16 @@
 
 ---
 
+## 更新说明
+
+> 产品版本变更的完整历史见 `releases/build-log.json` 与 `manifest` 的 `changelog`。
+
+| 版本 | 日期 | 变更要点 |
+|---|---|---|
+| 未发布（镜像） | 2026-12-20 | 官方 Docker 镜像补推为**双架构**：`kwink/kwinkstock:0.1.25` 与 `latest` 为同一多架构 index（`linux/amd64` + `linux/arm64`），ARM 主机可直接拉取；应用代码与 fpk 无改动。注意 `scripts/publish-image.sh` 目前仍只构建单架构，下次发版需按 0-K 改造 |
+
+---
+
 ## 它能做什么（M0 → M3 已实现范围）
 
 | 能力 | 说明 |
