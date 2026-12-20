@@ -13,7 +13,8 @@
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---|
-| 未发布（镜像） | 2026-12-20 | 官方 Docker 镜像补推为**双架构**：`kwink/kwinkstock:0.1.25` 与 `latest` 为同一多架构 index（`linux/amd64` + `linux/arm64`），ARM 主机可直接拉取；应用代码与 fpk 无改动。注意 `scripts/publish-image.sh` 目前仍只构建单架构，下次发版需按 0-K 改造 |
+| 未发布（工具链） | 2026-12-20 | `scripts/publish-image.sh` **改为默认双架构**：分架构 `--load` 构建（`linux/amd64` + `linux/arm64`，带 `--network host`）→ 分别推 `:<版本>-<arch>` → `buildx imagetools create` 合成 `<版本>` 与 `latest`（同一 index digest）→ `docker manifest inspect` 回读断言。新增 `--dry-run` / `--no-push` / `--single-arch` / `--allow-overwrite`；已发布版本默认拒绝覆盖；任一架构失败立即非零退出，`latest` 不会被降级成残缺镜像。`scripts/release.mjs` 发版链路已接入（`--no-image` 跳过） |
+| 未发布（镜像） | 2026-12-20 | 官方 Docker 镜像补推为**双架构**：`kwink/kwinkstock:0.1.25` 与 `latest` 为同一多架构 index（`linux/amd64` + `linux/arm64`），ARM 主机可直接拉取；应用代码与 fpk 无改动 |
 
 ---
 
@@ -88,6 +89,22 @@ tar -tzf releases/*.fpk
 ```
 
 > `fnpack` 需放在项目 `.tools/` 下（`fnpack.exe` / `fnpack`），不装全局、不改 PATH。
+
+### Docker 镜像发布（默认双架构）
+
+```bash
+bash scripts/publish-image.sh                 # amd64 + arm64：构建并推 <版本> 与 latest
+bash scripts/publish-image.sh --dry-run       # 只打印将执行的命令
+bash scripts/publish-image.sh --no-push       # 只构建（本地校验）
+bash scripts/publish-image.sh --single-arch   # 单架构快速出口（应急；会让 latest 降级）
+```
+
+> 版本取自 `manifest` 的 `version`。流程是「分架构 `--load` 构建 → 分别 push `:<版本>-<arch>`
+> → `buildx imagetools create` 合成 `<版本>` 与 `latest`（同一 index digest）→ `docker manifest inspect`
+> 回读断言两架构齐全」。任一架构失败立即非零退出，`latest` 不会被指向残缺镜像；已发布版本默认
+> 拒绝覆盖（`--allow-overwrite` 才放行）。前置：已构建 `app/server/dist` 与 `app/web/dist`、本机
+> `docker login`、能访问 `registry-1.docker.io` 的代理（`PUSH_PROXY`）。`node scripts/release.mjs`
+> 发版时会自动调用（`--no-image` 跳过）。
 
 ## 采集插件
 

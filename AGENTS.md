@@ -382,16 +382,21 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
 | 项 | 值 |
 |---|---|
 | 镜像 | `kwink/kwinkstock`（独立部署 compose 用 `kwink/kwinkstock:latest`） |
-| 架构 | `linux/amd64` + `linux/arm64`（2026-12-20 起双架构发布；`scripts/publish-image.sh` 仍只 `docker build` 单架构，属于待改造项） |
+| 架构 | `linux/amd64` + `linux/arm64`；`scripts/publish-image.sh` **默认双架构**（2026-12-20 脚本改造） |
 | 版本来源 | `manifest` 的 `version`（镜像 tag 与 fpk 强绑定） |
-| 发布入口 | `bash scripts/publish-image.sh`（同时推 `:<版本>` 与 `:latest`，推后 `docker pull` 回读 RepoDigest 比对） |
-| 校验 | 脚本已内置回读；手工核对用 `docker manifest inspect kwink/kwinkstock:<版本>` |
+| 发布入口 | `bash scripts/publish-image.sh`（默认双架构构建 + 推 `<版本>` 与 `latest`） |
+| 校验 | 脚本内置：`docker manifest inspect` 断言两架构齐全 + 版本/latest 的 index digest 必须相同 |
 
 - **2026-12-20 已补推 0.1.25 双架构**：`0.1.25` 与 `latest` 同一 index digest
   `sha256:9dd8c93e…`，平台 `linux/amd64` + `linux/arm64`（匿名回读核对）。
   分架构 tag `0.1.25-amd64` / `0.1.25-arm64` 保留作为来源凭证。
-- ⚠️ **脚本重跑会把 latest 降级**：`scripts/publish-image.sh` 仍是 `docker build` 单架构，
-  下次发版前必须先按上级 0-K 的「分架构构建 + CLI 推送 + imagetools create」流程改造。
+- **脚本已改造为双架构（2026-12-20）**：`scripts/publish-image.sh` 现在是
+  「分架构 `--load` 构建（amd64 / arm64，带 `--network host`）→ CLI 分别 push `:<版本>-<arch>`
+  → `buildx imagetools create` 同时产出 `<版本>` 与 `latest`」。
+  - 默认双架构 + 推送；`--single-arch [amd64|arm64]` 是显式单架构快速出口（会让 `latest` 降级）。
+  - `--dry-run` 只打印命令；`--no-push` 只构建。已发布版本默认禁止覆盖（`--allow-overwrite` 才放行）。
+  - 任一架构失败立即非零退出，不进合成步骤，`latest` 不会被指向残缺镜像。
+- `scripts/release.mjs` 第 6 步已接入该脚本（`--no-image` 可跳过）；镜像失败则整次发版返回非零。
 
 ---
 
